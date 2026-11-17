@@ -625,7 +625,7 @@
   </style>
   <link rel="stylesheet" href="precificador.css?v=7" />
   <link rel="stylesheet" href="fornecedores.css?v=7" />
-  <link rel="stylesheet" href="financeiro.css?v=7" />
+  <link rel="stylesheet" href="financeiro.css?v=8" />
   <link rel="stylesheet" href="interface.css?v=7" />
 </head>
 
@@ -757,7 +757,7 @@
 
       <article class="cartao cartao-resumo resumo-saldo">
         <span class="resumo-icone" aria-hidden="true">R$</span>
-        <div class="rotulo">Saldo atual</div>
+        <div class="rotulo">Resultado financeiro</div>
         <div id="saldoAtual" class="valor-resumo neutro">R$ 0,00</div>
         <div id="textoSaldo" class="status">Cadastre seus primeiros lançamentos.</div>
       </article>
@@ -776,6 +776,37 @@
         </div>
       </article>
     </section>
+
+    <section id="caixaFinanceiro" class="cartao caixa-financeiro oculto" aria-label="Caixa e reembolsos">
+      <div class="caixa-indicadores">
+        <div><span>Saldo calculado da empresa</span><strong id="caixaSaldo">—</strong></div>
+        <div><span>Felipe a receber</span><strong id="caixaFelipe">—</strong></div>
+        <div><span>Bruna a receber</span><strong id="caixaBruna">—</strong></div>
+      </div>
+      <p class="status" id="caixaNota"></p>
+      <div class="caixa-controles">
+        <details id="caixaAbertura">
+          <summary id="caixaAberturaRotulo">Definir saldo inicial</summary>
+          <form id="formCaixaAbertura">
+            <p class="status">Informe o saldo no <strong>início do dia</strong>, antes de qualquer movimentação dessa data. O saldo anterior já deve incluir os pagamentos feitos até lá.</p>
+            <div class="linha-campos">
+              <div class="campo">
+                <label for="caixaAberturaData">Data de início</label>
+                <input type="date" id="caixaAberturaData" required />
+              </div>
+              <div class="campo">
+                <label for="caixaAberturaValor">Saldo inicial (R$)</label>
+                <input type="number" inputmode="decimal" id="caixaAberturaValor" placeholder="0,00" step="0.01" required />
+              </div>
+            </div>
+            <button type="submit" class="botao-secundario" id="caixaAberturaSalvar">Salvar saldo inicial</button>
+          </form>
+        </details>
+        <button id="botaoAporte" type="button" class="botao-secundario">Registrar aporte</button>
+        <button id="botaoConciliarAntigas" type="button" class="botao-secundario oculto">Ver despesas a conciliar</button>
+      </div>
+    </section>
+    <p id="avisoDadosFinanceiros" class="aviso oculto" role="status"></p>
 
     <section class="grade-principal">
       <aside class="cartao painel formulario-painel">
@@ -799,7 +830,12 @@
                 <input type="radio" name="tipo" value="receita" />
                 Receita
               </label>
+              <label id="rotuloTipoReembolso" class="oculto">
+                <input type="radio" name="tipo" value="reembolso" />
+                Reembolso
+              </label>
             </div>
+            <input type="radio" id="tipoAporte" name="tipo" value="aporte" hidden />
           </div>
 
           <div class="linha-campos">
@@ -821,7 +857,26 @@
             </div>
           </div>
 
-          <div class="campo">
+          <div id="camposReembolso" class="oculto">
+            <div class="campo">
+              <label for="reembolsoPessoa">Quem recebeu o reembolso?</label>
+              <select id="reembolsoPessoa">
+                <option value="">Selecione</option>
+                <option value="Felipe">Felipe</option>
+                <option value="Bruna">Bruna</option>
+              </select>
+            </div>
+            <div class="campo">
+              <label for="reembolsoDespesa">Despesa original</label>
+              <select id="reembolsoDespesa" aria-describedby="reembolsoDetalhe">
+                <option value="">Selecione a pessoa primeiro</option>
+              </select>
+              <p id="reembolsoDetalhe" class="status" aria-live="polite"></p>
+            </div>
+          </div>
+          <p id="notaAporte" class="aviso oculto">O aporte aumenta o caixa da empresa. Ele fica separado das receitas de venda.</p>
+
+          <div class="campo" id="campoDescricao">
             <label for="descricao">Descrição</label>
             <input
               type="text"
@@ -832,7 +887,7 @@
             />
           </div>
 
-          <div class="campo">
+          <div class="campo" id="campoCategoria">
             <label for="categoria">Categoria</label>
             <select id="categoria" required>
               <option value="Compra de produtos">Compra de produtos</option>
@@ -868,6 +923,7 @@
             />
           </div>
 
+          <p id="erroLancamento" class="aviso financeiro-erro oculto" role="alert"></p>
           <div class="acoes-formulario">
             <button class="botao-principal" type="submit" id="botaoSalvar">
               Adicionar lançamento
@@ -908,9 +964,12 @@
           />
 
           <select id="filtroTipo">
-            <option value="todos">Receitas e despesas</option>
+            <option value="todos">Todas as movimentações</option>
             <option value="receita">Somente receitas</option>
             <option value="despesa">Somente despesas</option>
+            <option value="reembolso">Somente reembolsos</option>
+            <option value="aporte">Somente aportes</option>
+            <option value="a_conciliar">Despesas a conciliar</option>
           </select>
 
           <input type="month" id="filtroMes" />
@@ -958,12 +1017,28 @@
             accept=".json,application/json"
           />
 
-          <button class="botao-perigo" id="apagarTudo" type="button">
-            Apagar todos os dados
-          </button>
         </div>
       </section>
     </section>
+    <dialog id="dialogoConciliar" class="cartao dialogo-conciliar" aria-labelledby="tituloConciliacao">
+      <form id="formConciliacao">
+        <h2 id="tituloConciliacao">Conciliar despesa</h2>
+        <p id="conciliacaoDespesa"></p>
+        <div class="campo">
+          <label for="conciliacaoSituacao">Situação do valor ainda sem registro</label>
+          <select id="conciliacaoSituacao" required>
+            <option value="a_conciliar">Ainda preciso conferir</option>
+            <option value="pendente">Confirmar saldo a devolver</option>
+            <option value="dispensado">Sem saldo a devolver</option>
+          </select>
+        </div>
+        <p class="status">A conciliação não altera o caixa. Se houve devolução, use Reembolsar e informe a data real para registrar o pagamento.</p>
+        <div class="acoes-formulario">
+          <button type="submit" class="botao-principal" id="conciliacaoSalvar">Salvar situação</button>
+          <button type="button" class="botao-secundario" id="conciliacaoFechar">Voltar</button>
+        </div>
+      </form>
+    </dialog>
     </div>
 
     <section id="moduloPrecificador" class="precificador-modulo oculto" aria-labelledby="tituloPrecificador">
@@ -1873,6 +1948,7 @@
   </script>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="reembolsos.js?v=8"></script>
   <script>
     // Preencha estes dois valores depois de criar a tabela no Supabase.
     // Use somente a Project URL e a Publishable key. Nunca use Secret ou service_role.
@@ -1928,13 +2004,31 @@
       exportarJson: document.getElementById("exportarJson"),
       importarJson: document.getElementById("importarJson"),
       arquivoImportacao: document.getElementById("arquivoImportacao"),
-      apagarTudo: document.getElementById("apagarTudo"),
       toast: document.getElementById("toast")
     };
+
+    const gf = window.gestorReembolsos;
+    const campos = Object.fromEntries([
+      "caixaFinanceiro", "caixaSaldo", "caixaFelipe", "caixaBruna", "caixaNota", "caixaAbertura",
+      "caixaAberturaRotulo", "formCaixaAbertura", "caixaAberturaData", "caixaAberturaValor",
+      "caixaAberturaSalvar", "botaoAporte", "botaoConciliarAntigas", "avisoDadosFinanceiros",
+      "rotuloTipoReembolso", "camposReembolso", "reembolsoPessoa", "reembolsoDespesa", "reembolsoDetalhe",
+      "notaAporte", "campoDescricao", "campoCategoria", "erroLancamento", "dialogoConciliar",
+      "formConciliacao", "conciliacaoDespesa", "conciliacaoSituacao", "conciliacaoSalvar", "conciliacaoFechar"
+    ].map(id => [id, document.getElementById(id)]));
+    const caixaVazio = () => ({ abertura: null, conciliacoes: {}, movimentos: [] });
 
     let lancamentos = [];
     let usuarioAtual = null;
     let usuarioCarregadoId = null;
+    let estadoCaixa = caixaVazio();
+    let contextoCaixa = gf.calcular([], estadoCaixa);
+    let dadosCarregados = false;
+    let moduloCaixaPronto = false;
+    let numeroConsulta = 0;
+    let idSolicitacao = null;
+    let conciliacaoSelecionada = null;
+    let envioEmCurso = false;
 
     function configuracaoPreenchida() {
       return (
@@ -1953,14 +2047,6 @@
       obterUsuario: () => usuarioAtual,
       mostrarToast
     };
-
-    function hojeIso() {
-      const hoje = new Date();
-      const ano = hoje.getFullYear();
-      const mes = String(hoje.getMonth() + 1).padStart(2, "0");
-      const dia = String(hoje.getDate()).padStart(2, "0");
-      return `${ano}-${mes}-${dia}`;
-    }
 
     function moeda(valor) {
       return new Intl.NumberFormat("pt-BR", {
@@ -1998,10 +2084,121 @@
     }
 
     function atualizarCampoPagoPor() {
-      const ehDespesa = obterTipoSelecionado() === "despesa";
+      const tipo = obterTipoSelecionado();
+      const ehDespesa = tipo === "despesa";
+      const ehReembolso = tipo === "reembolso";
+      const ehAporte = tipo === "aporte";
+      const comum = ehDespesa || tipo === "receita";
+      const editando = Boolean(elementos.id.value);
       elementos.campoPagoPor.classList.toggle("oculto", !ehDespesa);
       elementos.pagoPor.required = ehDespesa;
       elementos.pagoPor.disabled = !ehDespesa;
+      campos.camposReembolso.classList.toggle("oculto", !ehReembolso);
+      campos.notaAporte.classList.toggle("oculto", !ehAporte);
+      campos.campoDescricao.classList.toggle("oculto", !comum);
+      campos.campoCategoria.classList.toggle("oculto", !comum);
+      elementos.descricao.required = comum;
+      elementos.categoria.required = comum;
+      elementos.descricao.disabled = !comum;
+      elementos.categoria.disabled = !comum;
+      campos.reembolsoPessoa.disabled = !ehReembolso || editando;
+      campos.reembolsoPessoa.required = ehReembolso && !editando;
+      campos.reembolsoDespesa.required = ehReembolso && !editando;
+      campos.reembolsoDespesa.disabled = !ehReembolso || editando;
+      for (const radio of elementos.form.querySelectorAll('input[name="tipo"]')) {
+        radio.disabled = (editando && !comum && radio.value !== tipo)
+          || (radio.value === "reembolso" && (!moduloCaixaPronto || (editando && comum)));
+      }
+      elementos.tituloFormulario.textContent = ehAporte ? (editando ? "Corrigir aporte" : "Registrar aporte")
+        : ehReembolso ? (editando ? "Corrigir reembolso" : "Registrar reembolso")
+        : editando ? "Editar lançamento" : "Novo lançamento";
+      elementos.botaoSalvar.textContent = editando ? (comum ? "Salvar alteração" : "Salvar correção")
+        : comum ? "Adicionar lançamento" : (ehAporte ? "Salvar aporte" : "Salvar reembolso");
+      elementos.botaoCancelar.classList.toggle("oculto", comum && !editando);
+      elementos.botaoSalvar.disabled = !dadosCarregados || envioEmCurso;
+      if (ehReembolso) atualizarOpcoesReembolso();
+    }
+
+    function movimentoEmEdicao() {
+      return estadoCaixa.movimentos.find(item => item.id === elementos.id.value && !item.cancelado_em);
+    }
+
+    function limiteDoReembolso(pendencia, emEdicao) {
+      const anterior = gf.centavos(emEdicao?.valor) || 0;
+      return pendencia.situacao === "dispensado" ? anterior : pendencia.restante + anterior;
+    }
+
+    function atualizarOpcoesReembolso(idSelecionado = campos.reembolsoDespesa.value) {
+      const pessoa = campos.reembolsoPessoa.value;
+      const emEdicao = movimentoEmEdicao();
+      const opcoes = document.createDocumentFragment();
+      opcoes.append(new Option(pessoa ? "Selecione a despesa" : "Selecione a pessoa primeiro", ""));
+      const hoje = gf.hoje();
+      for (const pendencia of contextoCaixa.despesas.values()) {
+        const { item } = pendencia;
+        const anterior = emEdicao?.despesa_id === item.id ? emEdicao : null;
+        const limite = limiteDoReembolso(pendencia, anterior);
+        if (item.pagoPor !== pessoa || item.data > hoje || limite <= 0) continue;
+        const aviso = pendencia.situacao === "a_conciliar" ? " · a conciliar" : "";
+        opcoes.append(new Option(`${formatarData(item.data)} · ${item.descricao} · ${moeda(limite / 100)}${aviso}`, item.id));
+      }
+      campos.reembolsoDespesa.replaceChildren(opcoes);
+      campos.reembolsoDespesa.value = idSelecionado;
+      mostrarDetalheReembolso();
+    }
+
+    function mostrarDetalheReembolso() {
+      const pendencia = contextoCaixa.despesas.get(campos.reembolsoDespesa.value);
+      if (!pendencia) {
+        campos.reembolsoDetalhe.textContent = campos.reembolsoPessoa.value && campos.reembolsoDespesa.options.length <= 1
+          ? "Nenhuma despesa disponível para esta pessoa." : "Informe a data em que a devolução foi feita.";
+        return;
+      }
+      const limite = limiteDoReembolso(pendencia, movimentoEmEdicao());
+      const aviso = pendencia.situacao === "a_conciliar"
+        ? " Despesa antiga: depois de registrar a devolução, confira se ainda existe saldo a devolver." : "";
+      campos.reembolsoDetalhe.textContent = `Limite: ${moeda(limite / 100)}.${aviso}`;
+    }
+
+    function mostrarErroLancamento(mensagem = "") {
+      campos.erroLancamento.textContent = mensagem;
+      campos.erroLancamento.classList.toggle("oculto", !mensagem);
+    }
+
+    function mensagemErro(erro, alternativa) {
+      // As exceções das funções do Gestor foram escritas para quem usa a tela.
+      if (erro.code === "P0001") return erro.message;
+      if (erro instanceof Error && erro.name === "Error" && !erro.code) return erro.message;
+      return alternativa;
+    }
+
+    function focarFormulario(campo) {
+      elementos.tituloFormulario.scrollIntoView({ block: "start" });
+      campo.focus({ preventScroll: true });
+    }
+
+    function iniciarReembolso(pendencia, anterior = null) {
+      if (envioEmCurso) return;
+      limparFormulario();
+      elementos.id.value = anterior?.id || "";
+      elementos.data.value = anterior?.data || gf.hoje();
+      elementos.valor.value = anterior?.valor ?? limiteDoReembolso(pendencia, null) / 100;
+      elementos.observacao.value = anterior?.observacao || "";
+      campos.reembolsoPessoa.value = pendencia.item.pagoPor;
+      selecionarTipo("reembolso");
+      atualizarOpcoesReembolso(pendencia.item.id);
+      focarFormulario(elementos.valor);
+    }
+
+    function iniciarAporte(anterior = null) {
+      if (envioEmCurso || !moduloCaixaPronto || !dadosCarregados) return;
+      limparFormulario();
+      elementos.id.value = anterior?.id || "";
+      elementos.data.value = anterior?.data || gf.hoje();
+      elementos.valor.value = anterior?.valor ?? "";
+      elementos.observacao.value = anterior?.observacao || "";
+      selecionarTipo("aporte");
+      focarFormulario(elementos.valor);
     }
 
     function selecionarTipo(tipo) {
@@ -2052,12 +2249,12 @@
 
     function limparFormulario() {
       elementos.form.reset();
+      idSolicitacao = null;
+      mostrarErroLancamento();
       elementos.id.value = "";
-      elementos.data.value = hojeIso();
+      elementos.data.value = gf.hoje();
       selecionarTipo("despesa");
-      elementos.tituloFormulario.textContent = "Novo lançamento";
-      elementos.botaoSalvar.textContent = "Adicionar lançamento";
-      elementos.botaoCancelar.classList.add("oculto");
+
     }
 
     function atualizarResumo() {
@@ -2114,174 +2311,283 @@
       const busca = elementos.filtroBusca.value.trim().toLowerCase();
       const tipo = elementos.filtroTipo.value;
       const mes = elementos.filtroMes.value;
-
-      return lancamentos
+      const movimentos = moduloCaixaPronto ? estadoCaixa.movimentos.map(mov => {
+        const despesa = contextoCaixa.despesas.get(mov.despesa_id)?.item;
+        return {
+          ...mov, criadoEm: mov.criado_em, pagoPor: mov.beneficiario,
+          descricao: mov.tipo === "aporte" ? "Aporte de caixa" : `Reembolso a ${mov.beneficiario}`,
+          categoria: despesa?.categoria || "Caixa da empresa", despesa
+        };
+      }) : [];
+      return [...lancamentos, ...movimentos]
         .filter(item => {
-          const correspondeBusca =
-            !busca ||
-            item.descricao.toLowerCase().includes(busca) ||
-            item.categoria.toLowerCase().includes(busca) ||
-            (item.observacao || "").toLowerCase().includes(busca);
-          const correspondeTipo = tipo === "todos" || item.tipo === tipo;
-          const correspondeMes = !mes || item.data.startsWith(mes);
-          return correspondeBusca && correspondeTipo && correspondeMes;
+          const correspondeBusca = !busca || [item.descricao, item.categoria, item.observacao,
+            item.pagoPor, item.despesa?.descricao].some(valor => String(valor ?? "").toLowerCase().includes(busca));
+          const pendencia = contextoCaixa.despesas.get(item.id);
+          const correspondeTipo = tipo === "todos" || item.tipo === tipo
+            || (tipo === "a_conciliar" && pendencia?.situacao === "a_conciliar" && pendencia.restante > 0);
+          return correspondeBusca && correspondeTipo && (!mes || item.data?.startsWith(mes));
         })
-        .sort((a, b) => {
-          if (a.data === b.data) {
-            return String(b.criadoEm || "").localeCompare(String(a.criadoEm || ""));
-          }
-          return b.data.localeCompare(a.data);
-        });
+        .sort((a, b) => String(b.data || "").localeCompare(String(a.data || ""))
+          || String(b.criadoEm || "").localeCompare(String(a.criadoEm || "")));
+    }
+
+    function rotuloSituacao(item) {
+      if (item.cancelado_em) return contextoCaixa.substituidos.has(item.id) ? "Corrigido" : "Cancelado";
+      const pendencia = contextoCaixa.despesas.get(item.id);
+      if (!pendencia) return "";
+      if (pendencia.restante === 0 && pendencia.pago > 0) return "Reembolsada";
+      if (pendencia.situacao === "dispensado") return "Sem saldo a devolver";
+      if (pendencia.situacao === "a_conciliar") return "A conciliar";
+      return `A devolver: ${moeda(pendencia.restante / 100)}`;
     }
 
     function renderizarTabela() {
       const dados = obterLancamentosFiltrados();
+      const hoje = gf.hoje();
+      const botao = (acao, item, texto, classe = "") =>
+        `<button class="botao-icone ${classe}" type="button" data-acao="${acao}" data-id="${escaparHtml(item.id)}"${dadosCarregados ? "" : " disabled"}>${texto}</button>`;
       elementos.tabela.innerHTML = dados.map(item => {
-        const valorClasse = item.tipo === "receita" ? "positivo" : "negativo";
-        const tipoClasse =
-          item.tipo === "receita" ? "etiqueta-receita" : "etiqueta-despesa";
-        const tipoTexto = item.tipo === "receita" ? "Receita" : "Despesa";
-        const sinal = item.tipo === "receita" ? "+" : "-";
+        const tipoClasse = Object.hasOwn(gf.TIPOS, item.tipo) ? item.tipo : "outro";
+        const entrada = ["receita", "aporte"].includes(item.tipo);
+        const movimento = ["reembolso", "aporte"].includes(item.tipo);
+        const valorClasse = item.cancelado_em ? "neutro" : (entrada ? "positivo" : "negativo");
+        const status = rotuloSituacao(item);
+        const pendencia = contextoCaixa.despesas.get(item.id);
+        const acoes = [];
+        if (!item.cancelado_em) {
+          acoes.push(botao(movimento ? "corrigir" : "editar", item, movimento ? "Corrigir" : "Editar"));
+          if (movimento) acoes.push(botao("cancelar-movimento", item, "Cancelar registro", "excluir"));
+          else if (!pendencia?.vinculado && !pendencia?.conciliacao) acoes.push(botao("excluir", item, "Excluir", "excluir"));
+          if (pendencia?.restante > 0 && item.data <= hoje) {
+            if (pendencia.situacao !== "dispensado") acoes.push(botao("reembolsar", item, "Reembolsar"));
+            acoes.push(botao("conciliar", item, "Conciliar"));
+          }
+        }
 
         return `
           <tr>
-            <td data-label="Data">${formatarData(item.data)}</td>
+            <td data-label="Data">${escaparHtml(formatarData(item.data))}</td>
             <td data-label="Descrição">
               <strong>${escaparHtml(item.descricao)}</strong>
-              ${item.observacao
-                ? `<div class="status">${escaparHtml(item.observacao)}</div>`
-                : ""}
+              ${item.despesa ? `<div class="status">Despesa: ${escaparHtml(item.despesa.descricao)} · ${escaparHtml(formatarData(item.despesa.data))}</div>` : ""}
+              ${item.observacao ? `<div class="status">${escaparHtml(item.observacao)}</div>` : ""}
+              ${status ? `<div class="status">${escaparHtml(status)}</div>` : ""}
             </td>
             <td data-label="Categoria">${escaparHtml(item.categoria)}</td>
-            <td data-label="Pago por">${escaparHtml(
-              item.tipo === "despesa" ? item.pagoPor || "Não informado" : "—"
-            )}</td>
-            <td data-label="Tipo"><span class="etiqueta ${tipoClasse}">${tipoTexto}</span></td>
-            <td data-label="Valor" class="${valorClasse}"><strong>${sinal} ${moeda(item.valor)}</strong></td>
-            <td data-label="Ações">
-              <div class="acoes-tabela">
-                <button class="botao-icone" type="button" data-acao="editar" data-id="${escaparHtml(item.id)}">Editar</button>
-                <button class="botao-icone excluir" type="button" data-acao="excluir" data-id="${escaparHtml(item.id)}">Excluir</button>
-              </div>
-            </td>
+            <td data-label="Pago por">${escaparHtml(item.tipo === "despesa" ? item.pagoPor || "Não informado" : item.tipo === "reembolso" ? "Empresa" : "—")}</td>
+            <td data-label="Tipo"><span class="etiqueta etiqueta-${tipoClasse}">${gf.TIPOS[tipoClasse] || "Outro"}</span></td>
+            <td data-label="Valor" class="${valorClasse}"><strong>${item.cancelado_em ? "" : entrada ? "+ " : "- "}${moeda(item.valor)}</strong></td>
+            <td data-label="Ações"><div class="acoes-tabela">${acoes.join("")}</div></td>
           </tr>`;
       }).join("");
       elementos.estadoVazio.style.display = dados.length ? "none" : "block";
     }
 
+    function atualizarCaixa() {
+      campos.caixaFinanceiro.classList.toggle("oculto", !moduloCaixaPronto);
+      campos.rotuloTipoReembolso.classList.toggle("oculto", !moduloCaixaPronto);
+      campos.avisoDadosFinanceiros.classList.toggle("oculto", !usuarioAtual || (dadosCarregados && moduloCaixaPronto));
+      campos.avisoDadosFinanceiros.textContent = dadosCarregados
+        ? "O módulo de caixa e reembolsos ainda não foi instalado. Os lançamentos habituais continuam disponíveis."
+        : "Os dados ainda não estão disponíveis. Se o aviso continuar, atualize a página.";
+      campos.botaoAporte.disabled = !dadosCarregados;
+      campos.caixaAberturaSalvar.disabled = !dadosCarregados;
+      campos.botaoConciliarAntigas.classList.toggle("oculto", contextoCaixa.aConciliar === 0);
+      campos.caixaSaldo.textContent = contextoCaixa.caixa === null ? "—" : moeda(contextoCaixa.caixa / 100);
+      campos.caixaFelipe.textContent = moeda(contextoCaixa.pendencias.Felipe / 100);
+      campos.caixaBruna.textContent = moeda(contextoCaixa.pendencias.Bruna / 100);
+      const { abertura } = estadoCaixa;
+      const notas = [abertura
+        ? `Calculado desde o início de ${formatarData(abertura.data)}; compare com seu extrato.`
+        : "Informe o saldo inicial para acompanhar o caixa."];
+      if (contextoCaixa.aConciliar) notas.push(`${contextoCaixa.aConciliar} despesa(s) a conciliar, fora dos valores pendentes acima.`);
+      if (contextoCaixa.semPagador) notas.push(`${contextoCaixa.semPagador} despesa(s) sem pagador no período; confira se saíram da empresa.`);
+      campos.caixaNota.textContent = notas.join(" ");
+      campos.caixaAberturaRotulo.textContent = abertura ? "Editar saldo inicial" : "Definir saldo inicial";
+      if (!campos.caixaAbertura.open) {
+        campos.caixaAberturaData.value = abertura?.data || gf.hoje();
+        campos.caixaAberturaValor.value = abertura ? abertura.valor : "";
+      }
+      elementos.exportarJson.disabled = !dadosCarregados;
+      elementos.exportarJson.textContent = dadosCarregados && !moduloCaixaPronto
+        ? "Exportar só lançamentos" : "Exportar backup";
+      elementos.exportarCsv.disabled = !dadosCarregados;
+      elementos.importarJson.disabled = !dadosCarregados || !moduloCaixaPronto;
+    }
+
     function atualizarTela() {
+      contextoCaixa = gf.calcular(moduloCaixaPronto ? lancamentos : [], estadoCaixa);
       atualizarResumo();
+      atualizarCaixa();
+      atualizarCampoPagoPor();
       renderizarTabela();
     }
 
     function linhaParaLancamento(linha) {
       return {
-        id: linha.id,
+        id: String(linha.id),
         tipo: linha.tipo,
         data: linha.data,
         valor: Number(linha.valor),
-        descricao: linha.descricao,
-        categoria: linha.categoria,
+        descricao: linha.descricao || "",
+        categoria: linha.categoria || "",
         pagoPor: normalizarPagoPor(linha.pago_por),
         observacao: linha.observacao || "",
-        criadoEm: linha.criado_em
+        criadoEm: linha.criado_em,
+        novo: linha.gf_v8_novo === true
       };
     }
 
     function lancamentoParaLinha(item) {
       return {
-        id: String(item.id || gerarId()),
-        user_id: usuarioAtual.id,
-        tipo: item.tipo,
-        data: item.data,
-        valor: Number(item.valor),
-        descricao: String(item.descricao || "").trim(),
-        categoria: String(item.categoria || "Outros").trim(),
-        pago_por: item.tipo === "despesa"
-          ? normalizarPagoPor(item.pagoPor || item.pago_por)
-          : null,
-        observacao: String(item.observacao || "").trim() || null,
-        criado_em: item.criadoEm || new Date().toISOString()
+        id: item.id, user_id: usuarioAtual.id, tipo: item.tipo, data: item.data, valor: item.valor,
+        descricao: item.descricao, categoria: item.categoria, pago_por: item.pagoPor,
+        observacao: item.observacao || null, criado_em: item.criadoEm || new Date().toISOString()
       };
     }
 
-    async function carregarLancamentos() {
-      const { data, error } = await supabaseClient
-        .from("lancamentos")
-        .select("id,tipo,data,valor,descricao,categoria,pago_por,observacao,criado_em")
-        .order("data", { ascending: false })
-        .order("criado_em", { ascending: false });
+    async function lerLancamentosLegados(usuario) {
+      const linhas = [];
+      const lote = 500;
+      let inicio = 0;
+      while (usuarioAtual?.id === usuario) {
+        const { data, error } = await supabaseClient.from("lancamentos")
+          .select("id,tipo,data,valor,descricao,categoria,pago_por,observacao,criado_em")
+          .eq("user_id", usuario).order("id").range(inicio, inicio + lote - 1);
+        if (error) throw error;
+        if (!data?.length) break;
+        linhas.push(...data);
+        inicio += data.length;
+      }
+      return linhas;
+    }
 
+    async function carregarLancamentos() {
+      const usuario = usuarioAtual?.id;
+      if (!usuario) return false;
+      const consulta = ++numeroConsulta;
+      const atual = () => usuarioAtual?.id === usuario && consulta === numeroConsulta;
+      try {
+        const { data, error } = await supabaseClient.rpc("gf_v8_estado");
+        if (!atual()) return false;
+        let linhas;
+        if (error) {
+          if (!["PGRST202", "42883"].includes(error.code)) throw error;
+          linhas = await lerLancamentosLegados(usuario);
+          if (!atual()) return false;
+          estadoCaixa = caixaVazio();
+          moduloCaixaPronto = false;
+        } else {
+          if (!data?.marco || !data.dia_marco || !Array.isArray(data.lancamentos)
+              || !Array.isArray(data.movimentos) || !data.conciliacoes) {
+            throw new Error("A configuração de caixa está incompleta.");
+          }
+          linhas = data.lancamentos;
+          estadoCaixa = { ...data, movimentos: data.movimentos.map(mov => ({
+            ...mov, despesa_id: mov.despesa_id == null ? null : String(mov.despesa_id)
+          })) };
+          moduloCaixaPronto = true;
+        }
+        lancamentos = linhas.map(linhaParaLancamento);
+        dadosCarregados = true;
+        atualizarTela();
+        return true;
+      } catch (erro) {
+        if (atual()) {
+          dadosCarregados = false;
+          atualizarTela();
+        }
+        throw erro;
+      }
+    }
+
+    async function executarRpc(nome, parametros) {
+      const { data, error } = await supabaseClient.rpc(nome, parametros);
       if (error) throw error;
-      lancamentos = (data || []).map(linhaParaLancamento);
-      atualizarTela();
+      return data;
+    }
+
+    async function atualizarDepoisDeSalvar(usuario, mensagem) {
+      if (usuarioAtual?.id !== usuario) return;
+      try {
+        if (await carregarLancamentos()) mostrarToast(mensagem);
+      } catch (erro) {
+        console.error("Falha ao atualizar após gravação.", erro.code || erro.name);
+        if (usuarioAtual?.id === usuario) {
+          mostrarToast("Registro salvo. Atualize a página para conferir os dados.");
+        }
+      }
     }
 
     async function oferecerMigracaoLocal() {
-      if (lancamentos.length || !usuarioAtual) return;
-
+      if (lancamentos.length || !usuarioAtual || !moduloCaixaPronto) return;
       const marcador = `gestorFinanceiroMigrado_${usuarioAtual.id}`;
       if (localStorage.getItem(marcador)) return;
+      const salvo = localStorage.getItem(CHAVE_STORAGE_ANTIGA);
+      if (!salvo) return;
 
-      let locais = [];
-      try {
-        const salvo = localStorage.getItem(CHAVE_STORAGE_ANTIGA);
-        const dados = salvo ? JSON.parse(salvo) : [];
-        locais = Array.isArray(dados) ? dados : [];
-      } catch (erro) {
-        console.error("Não foi possível ler os dados antigos:", erro);
-      }
-
-      if (!locais.length) {
-        localStorage.setItem(marcador, "sem-dados");
-        return;
-      }
-
-      const importar = confirm(
-        `Encontramos ${locais.length} lançamento(s) salvo(s) neste navegador. Deseja enviá-los para o Supabase agora?`
-      );
-
-      if (!importar) {
+      const backup = gf.prepararBackup(JSON.parse(salvo));
+      if (!backup.lancamentos.length || !confirm(
+        `Encontramos ${backup.lancamentos.length} lançamento(s) neste navegador. Quer acrescentá-los à sua conta?`
+      )) {
         localStorage.setItem(marcador, "ignorado");
         return;
       }
-
-      const linhas = locais.map(lancamentoParaLinha);
-      const { error } = await supabaseClient.from("lancamentos").insert(linhas);
-      if (error) throw error;
+      const usuario = usuarioAtual.id;
+      await executarRpc("gf_v8_importar", { p_backup: backup });
       localStorage.setItem(marcador, "migrado");
-      await carregarLancamentos();
-      mostrarToast("Dados antigos enviados para o Supabase.");
+      await atualizarDepoisDeSalvar(usuario, "Lançamentos antigos importados para conferência.");
     }
 
     async function tratarSessao(session) {
-      if (!session?.user) {
-        usuarioAtual = null;
-        usuarioCarregadoId = null;
+      const proximo = session?.user || null;
+      if (proximo?.id !== usuarioAtual?.id || !proximo) {
+        numeroConsulta++;
+        dadosCarregados = false;
+        moduloCaixaPronto = false;
         lancamentos = [];
-        elementos.aplicativo.classList.add("oculto");
-        elementos.telaRedefinirSenha.classList.add("oculto");
-        elementos.telaLogin.classList.remove("oculto");
+        estadoCaixa = caixaVazio();
+        usuarioCarregadoId = null;
+        conciliacaoSelecionada = null;
+        campos.dialogoConciliar.close();
+        campos.caixaAbertura.open = false;
+        campos.formCaixaAbertura.reset();
+        elementos.filtroBusca.value = "";
+        elementos.filtroTipo.value = "todos";
+        elementos.filtroMes.value = "";
+        usuarioAtual = proximo;
+        limparFormulario();
         atualizarTela();
+      }
+      if (!proximo) {
+        elementos.emailUsuario.textContent = "";
+        mostrarTelaLogin();
         return;
       }
-
-      usuarioAtual = session.user;
-      elementos.emailUsuario.textContent = `Conectado como ${usuarioAtual.email}`;
+      usuarioAtual = proximo;
+      elementos.emailUsuario.textContent = `Conectado como ${proximo.email}`;
       elementos.telaLogin.classList.add("oculto");
       elementos.telaRedefinirSenha.classList.add("oculto");
       elementos.aplicativo.classList.remove("oculto");
 
-      if (usuarioCarregadoId === usuarioAtual.id) return;
-      usuarioCarregadoId = usuarioAtual.id;
-
+      if (usuarioCarregadoId === proximo.id) return;
+      usuarioCarregadoId = proximo.id;
       try {
-        await carregarLancamentos();
-        await oferecerMigracaoLocal();
+        if (await carregarLancamentos()) {
+          try {
+            await oferecerMigracaoLocal();
+          } catch (erro) {
+            console.error("Não foi possível migrar os registros locais.", erro.code || erro.name);
+            if (usuarioAtual?.id === proximo.id) mostrarToast("Dados locais mantidos. A importação não foi concluída.");
+          }
+        }
       } catch (erro) {
-        console.error(erro);
-        usuarioCarregadoId = null;
-        mostrarToast("Não foi possível carregar os dados. Confira a tabela e as regras do Supabase.");
+        console.error("Falha ao carregar lançamentos.", erro.code || erro.name);
+        if (usuarioAtual?.id === proximo.id) {
+          usuarioCarregadoId = null;
+          mostrarToast("Não foi possível carregar os dados. Atualize a página para tentar novamente.");
+        }
       }
     }
 
@@ -2425,125 +2731,224 @@
       mostrarMensagemLogin("Você saiu da sua conta.");
     });
 
+    async function salvarLancamentoComum(tipo, valor) {
+      const id = elementos.id.value;
+      const existente = id && lancamentos.find(item => item.id === id);
+      if (id && !existente) throw new Error("Esse lançamento não está mais disponível. Atualize a página.");
+      const pagoPor = tipo === "despesa" ? normalizarPagoPor(elementos.pagoPor.value) : null;
+      if (tipo === "despesa" && !pagoPor) throw new Error("Informe de quem saiu o valor.");
+      const descricao = elementos.descricao.value.trim();
+      if (!descricao) throw new Error("Preencha a descrição.");
+      const linha = lancamentoParaLinha({
+        id: id || (idSolicitacao ||= gerarId()), tipo, valor, pagoPor, descricao,
+        data: elementos.data.value, categoria: elementos.categoria.value,
+        observacao: elementos.observacao.value.trim(), criadoEm: existente?.criadoEm
+      });
+      let operacao;
+      if (existente) {
+        const { id: idLinha, user_id, criado_em, ...alteracoes } = linha;
+        operacao = supabaseClient.from("lancamentos").update(alteracoes).eq("id", idLinha).eq("user_id", user_id);
+      } else {
+        operacao = supabaseClient.from("lancamentos").insert(linha);
+      }
+      const { data, error } = await operacao.select("id").single();
+      if (error) {
+        if (error.code === "23514" && pagoPor === "Empresa") {
+          throw new Error("Confira se adicionar_empresa_pago_por.sql já foi aplicado no seu Supabase.");
+        }
+        throw error;
+      }
+      if (!data) throw new Error("Não foi possível confirmar o lançamento. Atualize a página.");
+      return existente ? "Lançamento atualizado." : "Lançamento adicionado.";
+    }
+
+    async function salvarMovimentoCaixa(tipo, valorCentavos) {
+      if (!moduloCaixaPronto) throw new Error("O módulo de reembolso ainda não está instalado.");
+      const data = elementos.data.value;
+      if (data > gf.hoje()) throw new Error("Informe a data real da movimentação, sem usar uma data futura.");
+      const emEdicao = movimentoEmEdicao();
+      if (elementos.id.value && !emEdicao) throw new Error("O registro já foi corrigido ou cancelado. Atualize a página.");
+      let despesaId = null;
+      if (tipo === "reembolso") {
+        despesaId = campos.reembolsoDespesa.value;
+        const pendencia = contextoCaixa.despesas.get(despesaId);
+        if (!pendencia || pendencia.item.pagoPor !== campos.reembolsoPessoa.value) {
+          throw new Error("Selecione a pessoa e a despesa original.");
+        }
+        if (!gf.dataValida(pendencia.item.data) || data < pendencia.item.data) {
+          throw new Error("A devolução não pode ser anterior à despesa.");
+        }
+        if (valorCentavos > limiteDoReembolso(pendencia, emEdicao)) {
+          throw new Error("O valor ultrapassa o saldo pendente da despesa.");
+        }
+      }
+      if (!globalThis.crypto?.randomUUID) throw new Error("Abra o site por HTTPS para registrar esta movimentação.");
+      await executarRpc("gf_v8_salvar_movimento", {
+        p_id: (idSolicitacao ||= crypto.randomUUID()), p_tipo: tipo, p_data: data, p_valor: valorCentavos / 100,
+        p_observacao: elementos.observacao.value, p_despesa_id: despesaId, p_substitui_id: emEdicao?.id || null
+      });
+      return emEdicao ? "Correção registrada." : tipo === "reembolso" ? "Reembolso registrado." : "Aporte registrado.";
+    }
+
     elementos.form.addEventListener("submit", async evento => {
       evento.preventDefault();
-      if (!usuarioAtual) return;
-
-      const valor = Number(elementos.valor.value);
-      if (!Number.isFinite(valor) || valor <= 0) {
-        mostrarToast("Informe um valor maior que zero.");
-        elementos.valor.focus();
-        return;
-      }
-
-      const id = elementos.id.value || gerarId();
-      const existente = lancamentos.find(item => item.id === id);
+      const usuario = usuarioAtual?.id;
+      if (!usuario || !dadosCarregados || envioEmCurso) return;
+      mostrarErroLancamento();
+      const valorCentavos = gf.centavos(elementos.valor.value);
       const tipo = obterTipoSelecionado();
-      const pagoPor = tipo === "despesa" ? normalizarPagoPor(elementos.pagoPor.value) : null;
-
-      if (tipo === "despesa" && !pagoPor) {
-        mostrarToast("Informe de quem saiu o valor.");
-        elementos.pagoPor.focus();
+      if (!(valorCentavos > 0) || !gf.dataValida(elementos.data.value)) {
+        mostrarErroLancamento("Informe uma data e um valor maior que zero, com até duas casas decimais.");
         return;
       }
-
-      const item = {
-        id,
-        tipo,
-        data: elementos.data.value,
-        valor,
-        descricao: elementos.descricao.value.trim(),
-        categoria: elementos.categoria.value,
-        pagoPor,
-        observacao: elementos.observacao.value.trim(),
-        criadoEm: existente?.criadoEm || new Date().toISOString()
-      };
-
-      if (!item.data || !item.descricao) {
-        mostrarToast("Preencha a data e a descrição.");
+      if (tipo === "receita" && !elementos.id.value && moduloCaixaPronto && elementos.categoria.value === "Aporte pessoal") {
+        selecionarTipo("aporte");
+        mostrarErroLancamento("Confira os dados e salve como aporte de caixa.");
         return;
       }
-
-      elementos.botaoSalvar.disabled = true;
-      const linha = lancamentoParaLinha(item);
-      const operacao = existente
-        ? supabaseClient.from("lancamentos").update({
-            tipo: linha.tipo,
-            data: linha.data,
-            valor: linha.valor,
-            descricao: linha.descricao,
-            categoria: linha.categoria,
-            pago_por: linha.pago_por,
-            observacao: linha.observacao
-          }).eq("id", id)
-        : supabaseClient.from("lancamentos").insert(linha);
-
-      const { error } = await operacao;
-      elementos.botaoSalvar.disabled = false;
-
-      if (error) {
-        console.error(error);
-        mostrarToast(error.code === "23514" && item.pagoPor === "Empresa" ? "Execute adicionar_empresa_pago_por.sql no Supabase para habilitar Empresa. Os campos foram mantidos." : "Não foi possível salvar. Tente novamente.");
-        return;
+      envioEmCurso = true;
+      atualizarCampoPagoPor();
+      try {
+        const mensagem = ["reembolso", "aporte"].includes(tipo)
+          ? await salvarMovimentoCaixa(tipo, valorCentavos)
+          : await salvarLancamentoComum(tipo, valorCentavos / 100);
+        if (usuarioAtual?.id !== usuario) return;
+        limparFormulario();
+        await atualizarDepoisDeSalvar(usuario, mensagem);
+      } catch (erro) {
+        console.error("Não foi possível salvar o lançamento.", erro.code || erro.name);
+        if (usuarioAtual?.id === usuario) mostrarErroLancamento(mensagemErro(erro, "Não foi possível salvar. Seus campos foram mantidos."));
+      } finally {
+        envioEmCurso = false;
+        atualizarCampoPagoPor();
       }
-
-      limparFormulario();
-      await carregarLancamentos();
-      mostrarToast(existente ? "Lançamento atualizado." : "Lançamento adicionado.");
     });
 
     elementos.tabela.addEventListener("click", async evento => {
       const botao = evento.target.closest("button[data-acao]");
-      if (!botao) return;
-      const id = botao.dataset.id;
-      const item = lancamentos.find(lancamento => lancamento.id === id);
-      if (!item) return;
-
-      if (botao.dataset.acao === "editar") {
+      const usuario = usuarioAtual?.id;
+      if (!botao || !usuario || !dadosCarregados || envioEmCurso) return;
+      const { acao, id } = botao.dataset;
+      const item = lancamentos.find(registro => registro.id === id);
+      const pendencia = contextoCaixa.despesas.get(id);
+      const movimento = estadoCaixa.movimentos.find(registro => registro.id === id && !registro.cancelado_em);
+      if (acao === "reembolsar" && pendencia) iniciarReembolso(pendencia);
+      if (acao === "corrigir" && movimento) {
+        const despesa = contextoCaixa.despesas.get(movimento.despesa_id);
+        if (movimento.tipo === "reembolso" && despesa) iniciarReembolso(despesa, movimento);
+        if (movimento.tipo === "aporte") iniciarAporte(movimento);
+      }
+      if (acao === "conciliar" && pendencia) {
+        conciliacaoSelecionada = id;
+        campos.conciliacaoDespesa.textContent = `${pendencia.item.descricao} · ${pendencia.item.pagoPor} · ${moeda(pendencia.restante / 100)} sem devolução registrada`;
+        campos.conciliacaoSituacao.value = pendencia.situacao;
+        campos.dialogoConciliar.showModal();
+      }
+      if (acao === "editar" && item) {
+        limparFormulario();
         elementos.id.value = item.id;
         elementos.data.value = item.data;
         elementos.valor.value = item.valor;
         elementos.descricao.value = item.descricao;
         elementos.categoria.value = item.categoria;
+        if (!elementos.categoria.value && item.categoria) {
+          elementos.categoria.add(new Option(item.categoria, item.categoria, false, true));
+        }
         elementos.pagoPor.value = item.pagoPor || "";
         elementos.observacao.value = item.observacao || "";
         selecionarTipo(item.tipo);
-        elementos.tituloFormulario.textContent = "Editar lançamento";
-        elementos.botaoSalvar.textContent = "Salvar alteração";
-        elementos.botaoCancelar.classList.remove("oculto");
-        window.scrollTo({ top: 0, behavior: "smooth" });
-        elementos.descricao.focus();
+        focarFormulario(elementos.descricao);
       }
-
-      if (botao.dataset.acao === "excluir") {
-        const confirmado = confirm(
-          `Deseja excluir o lançamento "${item.descricao}" no valor de ${moeda(item.valor)}?`
-        );
-        if (!confirmado) return;
-
-        botao.disabled = true;
-        const { error } = await supabaseClient.from("lancamentos").delete().eq("id", id);
-        if (error) {
-          console.error(error);
-          botao.disabled = false;
-          mostrarToast("Não foi possível excluir.");
-          return;
+      const excluir = acao === "excluir" && item && !pendencia?.vinculado && !pendencia?.conciliacao;
+      const cancelar = acao === "cancelar-movimento" && movimento;
+      if (!excluir && !cancelar) return;
+      const mensagem = excluir
+        ? `Deseja excluir o lançamento "${item.descricao}" no valor de ${moeda(item.valor)}?`
+        : "Cancelar o registro? Ele continuará no histórico, mas deixará de afetar os cálculos. Isso não desfaz a transferência no banco.";
+      if (!confirm(mensagem)) return;
+      botao.disabled = true;
+      try {
+        if (cancelar) await executarRpc("gf_v8_cancelar_movimento", { p_id: id });
+        else {
+          const { error } = await supabaseClient.from("lancamentos").delete()
+            .eq("id", id).eq("user_id", usuario).select("id").single();
+          if (error) throw error;
         }
-        await carregarLancamentos();
-        mostrarToast("Lançamento excluído.");
+        if (usuarioAtual?.id === usuario && elementos.id.value === id) limparFormulario();
+        await atualizarDepoisDeSalvar(usuario, cancelar ? "Registro cancelado." : "Lançamento excluído.");
+      } catch (erro) {
+        console.error("Falha ao cancelar ou excluir.", erro.code || erro.name);
+        if (usuarioAtual?.id === usuario) mostrarToast(mensagemErro(erro, "Não foi possível concluir. Atualize a página."));
+      } finally {
+        botao.disabled = false;
       }
     });
 
+    campos.formCaixaAbertura.addEventListener("submit", async evento => {
+      evento.preventDefault();
+      const usuario = usuarioAtual?.id;
+      if (!usuario || !moduloCaixaPronto || !dadosCarregados) return;
+      const valor = gf.centavos(campos.caixaAberturaValor.value);
+      const data = campos.caixaAberturaData.value;
+      if (valor === null || !gf.dataValida(data) || data > gf.hoje()) {
+        mostrarToast("Informe uma data e um saldo inicial válidos.");
+        return;
+      }
+      if (estadoCaixa.abertura && !confirm("Alterar o saldo inicial recalcula o caixa a partir da data informada. Continuar?")) return;
+      campos.caixaAberturaSalvar.disabled = true;
+      try {
+        await executarRpc("gf_v8_salvar_abertura", { p_data: data, p_valor: valor / 100 });
+        if (usuarioAtual?.id === usuario) campos.caixaAbertura.open = false;
+        await atualizarDepoisDeSalvar(usuario, "Saldo inicial salvo.");
+      } catch (erro) {
+        console.error("Falha ao salvar saldo inicial.", erro.code || erro.name);
+        if (usuarioAtual?.id === usuario) mostrarToast(mensagemErro(erro, "Não foi possível salvar o saldo inicial."));
+      } finally {
+        campos.caixaAberturaSalvar.disabled = !dadosCarregados;
+      }
+    });
+
+    campos.formConciliacao.addEventListener("submit", async evento => {
+      evento.preventDefault();
+      const usuario = usuarioAtual?.id;
+      if (!usuario || !dadosCarregados || !conciliacaoSelecionada) return;
+      campos.conciliacaoSalvar.disabled = true;
+      try {
+        await executarRpc("gf_v8_conciliar", {
+          p_despesa_id: conciliacaoSelecionada, p_situacao: campos.conciliacaoSituacao.value
+        });
+        if (usuarioAtual?.id === usuario) campos.dialogoConciliar.close();
+        await atualizarDepoisDeSalvar(usuario, "Situação da despesa atualizada.");
+      } catch (erro) {
+        console.error("Falha na conciliação.", erro.code || erro.name);
+        if (usuarioAtual?.id === usuario) mostrarToast(mensagemErro(erro, "Não foi possível salvar a conciliação."));
+      } finally {
+        campos.conciliacaoSalvar.disabled = false;
+      }
+    });
+
+    campos.conciliacaoFechar.addEventListener("click", () => campos.dialogoConciliar.close());
+    campos.botaoAporte.addEventListener("click", () => iniciarAporte());
+    campos.botaoConciliarAntigas.addEventListener("click", () => {
+      elementos.filtroTipo.value = "a_conciliar";
+      elementos.filtroBusca.value = "";
+      elementos.filtroMes.value = "";
+      renderizarTabela();
+      elementos.filtroTipo.scrollIntoView({ block: "center" });
+      elementos.filtroTipo.focus({ preventScroll: true });
+    });
+    campos.reembolsoPessoa.addEventListener("change", () => atualizarOpcoesReembolso(""));
+    campos.reembolsoDespesa.addEventListener("change", mostrarDetalheReembolso);
     elementos.botaoCancelar.addEventListener("click", limparFormulario);
-
     document.querySelectorAll('input[name="tipo"]').forEach(radio => {
-      radio.addEventListener("change", atualizarCampoPagoPor);
+      radio.addEventListener("change", () => {
+        mostrarErroLancamento();
+        atualizarCampoPagoPor();
+      });
     });
-
-    [elementos.filtroBusca, elementos.filtroTipo, elementos.filtroMes].forEach(elemento => {
-      elemento.addEventListener("input", renderizarTabela);
-      elemento.addEventListener("change", renderizarTabela);
-    });
+    elementos.filtroBusca.addEventListener("input", renderizarTabela);
+    elementos.filtroTipo.addEventListener("change", renderizarTabela);
+    elementos.filtroMes.addEventListener("input", renderizarTabela);
 
     function baixarArquivo(conteudo, nome, tipoMime) {
       const blob = new Blob([conteudo], { type: tipoMime });
@@ -2554,145 +2959,86 @@
       document.body.appendChild(link);
       link.click();
       link.remove();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
     elementos.exportarJson.addEventListener("click", () => {
+      if (!dadosCarregados) return;
       const backup = {
         aplicativo: "Gestor Financeiro da Empresa",
-        versao: 2,
+        versao: moduloCaixaPronto ? 3 : 2,
         exportadoEm: new Date().toISOString(),
         lancamentos
       };
-      baixarArquivo(
-        JSON.stringify(backup, null, 2),
-        `backup-financeiro-${hojeIso()}.json`,
-        "application/json;charset=utf-8"
-      );
-      mostrarToast("Backup exportado.");
+      if (moduloCaixaPronto) {
+        backup.abertura = estadoCaixa.abertura;
+        backup.movimentos = estadoCaixa.movimentos;
+        backup.conciliacoes = Object.fromEntries([...contextoCaixa.despesas]
+          .map(([id, despesa]) => [id, despesa.situacao]));
+      }
+      baixarArquivo(JSON.stringify(backup, null, 2), `backup-financeiro-${gf.hoje()}.json`, "application/json;charset=utf-8");
+      mostrarToast("Backup dos lançamentos exportado.");
     });
 
     elementos.importarJson.addEventListener("click", () => elementos.arquivoImportacao.click());
-
     elementos.arquivoImportacao.addEventListener("change", async evento => {
       const arquivo = evento.target.files[0];
-      if (!arquivo || !usuarioAtual) return;
-
+      const usuario = usuarioAtual?.id;
+      if (!arquivo || !usuario || !dadosCarregados || !moduloCaixaPronto) return;
+      elementos.importarJson.disabled = true;
       try {
-        const texto = await arquivo.text();
-        const dados = JSON.parse(texto);
-        const importados = Array.isArray(dados) ? dados : dados.lancamentos;
-        if (!Array.isArray(importados)) throw new Error("Formato inválido");
-
-        const validos = importados.filter(item =>
-          item &&
-          ["receita", "despesa"].includes(item.tipo) &&
-          item.data &&
-          Number(item.valor) > 0 &&
-          item.descricao &&
-          item.categoria
-        ).map(item => ({ ...item, id: String(item.id || gerarId()) }));
-
-        if (!validos.length && importados.length) {
-          throw new Error("Nenhum lançamento válido");
-        }
-
-        const substituir = confirm(
-          "Clique em OK para substituir os dados atuais pelo backup. Clique em Cancelar para juntar o backup aos dados existentes."
-        );
-
-        if (substituir) {
-          const { error: erroExclusao } = await supabaseClient
-            .from("lancamentos")
-            .delete()
-            .eq("user_id", usuarioAtual.id);
-          if (erroExclusao) throw erroExclusao;
-        }
-
-        const idsExistentes = new Set(substituir ? [] : lancamentos.map(item => item.id));
-        const novos = validos.filter(item => !idsExistentes.has(item.id));
-        if (novos.length) {
-          const { error: erroImportacao } = await supabaseClient
-            .from("lancamentos")
-            .insert(novos.map(lancamentoParaLinha));
-          if (erroImportacao) throw erroImportacao;
-        }
-
-        await carregarLancamentos();
-        limparFormulario();
-        mostrarToast("Backup importado com sucesso.");
+        const backup = gf.prepararBackup(JSON.parse(await arquivo.text()));
+        if (usuarioAtual?.id !== usuario) return;
+        if (!confirm(
+          `Importar ${backup.lancamentos.length} lançamento(s) e ${backup.movimentos.length} movimentação(ões) de caixa? Só serão acrescentados registros ausentes. Os atuais não serão substituídos.`
+        )) return;
+        const resumo = await executarRpc("gf_v8_importar", { p_backup: backup });
+        if (usuarioAtual?.id !== usuario) return;
+        await atualizarDepoisDeSalvar(usuario,
+          `Importados: ${resumo.lancamentos} lançamento(s), ${resumo.movimentos} movimentação(ões). ${resumo.ignorados} ID(s) já existiam.`);
       } catch (erro) {
-        console.error(erro);
-        alert("Não foi possível importar esse arquivo. Verifique se ele é um backup válido.");
+        console.error("Falha ao importar backup.", erro.code || erro.name);
+        if (usuarioAtual?.id === usuario) {
+          alert(`Importação não confirmada. Nenhum registro existente foi apagado ou substituído.\n${mensagemErro(erro, "Confira o arquivo e atualize a página para verificar.")}`);
+        }
       } finally {
+        elementos.importarJson.disabled = !dadosCarregados || !moduloCaixaPronto;
         evento.target.value = "";
       }
     });
 
     elementos.exportarCsv.addEventListener("click", () => {
-      const cabecalho = [
-        "Data",
-        "Tipo",
-        "Descrição",
-        "Categoria",
-        "Pago por",
-        "Observação",
-        "Valor"
-      ];
-      const linhas = lancamentos
-        .slice()
-        .sort((a, b) => a.data.localeCompare(b.data))
-        .map(item => [
-          formatarData(item.data),
-          item.tipo === "receita" ? "Receita" : "Despesa",
-          item.descricao,
-          item.categoria,
-          item.tipo === "despesa" ? item.pagoPor || "Não informado" : "—",
-          item.observacao || "",
-          Number(item.valor).toFixed(2).replace(".", ",")
-        ]);
-      const escaparCsv = valor => `"${String(valor ?? "").replaceAll('"', '""')}"`;
-      const csv = [cabecalho, ...linhas]
-        .map(linha => linha.map(escaparCsv).join(";"))
-        .join("\n");
-      baixarArquivo(
-        "\uFEFF" + csv,
-        `relatorio-financeiro-${hojeIso()}.csv`,
-        "text/csv;charset=utf-8"
-      );
+      if (!dadosCarregados) return;
+      const cabecalho = ["Data", "Tipo", "Descrição", "Categoria", "Pago por", "Observação", "Valor",
+        "ID", "ID da despesa", "Situação", "Entra no caixa desde a abertura"];
+      const linhas = [...lancamentos, ...estadoCaixa.movimentos].map(item => {
+        const pendencia = contextoCaixa.despesas.get(item.despesa_id);
+        const data = item.data || "";
+        return [data, gf.TIPOS[item.tipo],
+          item.descricao || (item.tipo === "aporte" ? "Aporte de caixa" : `Reembolso a ${item.beneficiario}`),
+          item.categoria || pendencia?.item.categoria || "Caixa da empresa",
+          item.tipo === "reembolso" ? "Empresa" : item.pagoPor || (item.tipo === "despesa" ? "Não informado" : "—"),
+          item.observacao || "", Number(item.valor).toFixed(2).replace(".", ","),
+          item.id, item.despesa_id || "", rotuloSituacao(item),
+          estadoCaixa.abertura ? (gf.afetaCaixa(item, estadoCaixa.abertura) ? "Sim" : "Não") : "Sem saldo inicial"];
+      });
+      if (estadoCaixa.abertura) {
+        linhas.push([estadoCaixa.abertura.data, "Saldo inicial", "Saldo no início do dia", "Caixa da empresa", "—", "",
+          Number(estadoCaixa.abertura.valor).toFixed(2).replace(".", ","), "", "", "", "Base do cálculo"]);
+      }
+      linhas.sort((a, b) => a[0].localeCompare(b[0])).forEach(linha => { linha[0] = formatarData(linha[0]); });
+      const escaparCsv = (valor, indice) => {
+        let texto = String(valor ?? "");
+        if (indice !== 6 && /^[\s\uFEFF]*[=+\-@]|^[\t\r\n]/.test(texto)) texto = "'" + texto;
+        return `"${texto.replaceAll('"', '""')}"`;
+      };
+      const csv = [cabecalho, ...linhas].map(linha => linha.map(escaparCsv).join(";")).join("\n");
+      baixarArquivo("\uFEFF" + csv, `relatorio-financeiro-${gf.hoje()}.csv`, "text/csv;charset=utf-8");
       mostrarToast("Relatório CSV exportado.");
     });
 
-    elementos.apagarTudo.addEventListener("click", async () => {
-      if (!lancamentos.length || !usuarioAtual) {
-        mostrarToast("Não há dados para apagar.");
-        return;
-      }
-      const confirmado = confirm(
-        "Tem certeza de que deseja apagar todos os lançamentos? Exporte um backup antes, caso queira guardar os dados."
-      );
-      if (!confirmado) return;
-
-      elementos.apagarTudo.disabled = true;
-      const { error } = await supabaseClient
-        .from("lancamentos")
-        .delete()
-        .eq("user_id", usuarioAtual.id);
-      elementos.apagarTudo.disabled = false;
-
-      if (error) {
-        console.error(error);
-        mostrarToast("Não foi possível apagar os dados.");
-        return;
-      }
-      lancamentos = [];
-      limparFormulario();
-      atualizarTela();
-      mostrarToast("Todos os dados foram apagados.");
-    });
-
     async function inicializar() {
-      elementos.data.value = hojeIso();
+      elementos.data.value = gf.hoje();
       atualizarCampoPagoPor();
       atualizarTela();
 
