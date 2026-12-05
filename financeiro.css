@@ -765,3 +765,24 @@ html[data-tema="escuro"] #moduloFinanceiro .barra-fundo {
     grid-column: 1 / -1;
   }
 }
+
+/* Quarta opção do formulário, mantendo os controles existentes. */
+#moduloFinanceiro .tipo-botoes:has(#rotuloTipoEmprestimo:not(.oculto)) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#moduloFinanceiro .tipo-botoes #rotuloTipoEmprestimo {
+  grid-column: auto;
+}
+#moduloFinanceiro .tipo-botoes label:has(input[value="emprestimo"]:checked),
+#moduloFinanceiro .etiqueta-emprestimo,
+#moduloFinanceiro .etiqueta-devolucao {
+  color: var(--primaria);
+  border-color: var(--primaria);
+  background: color-mix(in srgb, var(--primaria) 12%, var(--financeiro-superficie));
+}
+#moduloFinanceiro #caixaPendenciasDetalhe { margin-bottom: 12px; }
+#moduloFinanceiro #caixaPendenciasDetalhe summary { cursor: pointer; min-height: 40px; }
+#moduloFinanceiro #rotuloTipoEmprestimo.oculto { display: none; }
+#moduloFinanceiro .tipo-botoes:has(#rotuloTipoEmprestimo:not(.oculto)) #rotuloTipoReembolso {
+  grid-column: auto;
+}

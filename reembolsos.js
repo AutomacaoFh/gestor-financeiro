@@ -8,7 +8,7 @@
 
   const PAGADORES = ["Felipe", "Bruna"];
   const SITUACOES = ["a_conciliar", "pendente", "dispensado"];
-  const TIPOS = { receita: "Receita", despesa: "Despesa", reembolso: "Reembolso", aporte: "Aporte" };
+  const TIPOS = { receita: "Receita", despesa: "Despesa", reembolso: "Reembolso", aporte: "Aporte", emprestimo: "Empréstimo recebido", devolucao: "Devolução de empréstimo" };
   const DATA = /^\d{4}-\d{2}-\d{2}$/;
   const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
   const MAX_CENTAVOS = 99_999_999_999_999;
@@ -51,13 +51,21 @@
   }
 
   function afetaCaixa(item, abertura, ate = hoje()) {
-    if (!abertura || item.cancelado_em || item.data < abertura.data || item.data > ate) return false;
-    return item.tipo === "receita" || item.tipo === "aporte" || item.tipo === "reembolso"
+    if (!abertura || item.convertido || item.cancelado_em || item.data < abertura.data || item.data > ate) return false;
+    return ["receita", "aporte", "reembolso", "emprestimo", "devolucao"].includes(item.tipo)
       || (item.tipo === "despesa" && item.pagoPor === "Empresa");
   }
 
   /** Separa pendências confirmadas e por conciliar e calcula o caixa a partir da abertura. */
   function calcular(lancamentos, estado, ate = hoje()) {
+    const emprestimos = new Map();
+    const devolvidos = new Map();
+    const convertidos = new Map((estado.emprestimos || [])
+      .filter(item => !item.cancelado_em && item.origem_despesa_id)
+      .map(item => [item.origem_despesa_id, item.id]));
+    const detalhePendencias = {
+      Felipe: { despesas: 0, emprestimos: 0 }, Bruna: { despesas: 0, emprestimos: 0 }
+    };
     const pagos = new Map();
     const comHistorico = new Set();
     const substituidos = new Set();
@@ -82,6 +90,7 @@
       }
     }
     for (const item of lancamentos) {
+      if (convertidos.has(item.id)) continue;
       if (afetaCaixa(item, abertura, ate)) {
         caixa += (item.tipo === "receita" ? 1 : -1) * valorLegadoEmCentavos(item.valor);
       }
@@ -95,10 +104,32 @@
       despesas.set(item.id, { item, conciliacao, situacao, restante, pago, vinculado: comHistorico.has(item.id) });
       if (item.data <= ate && restante > 0) {
         if (situacao === "a_conciliar") aConciliar++;
-        if (situacao === "pendente") pendencias[item.pagoPor] += restante;
+        if (situacao === "pendente") {
+          pendencias[item.pagoPor] += restante;
+          detalhePendencias[item.pagoPor].despesas += restante;
+        }
       }
     }
-    return { caixa, despesas, pendencias, aConciliar, semPagador, substituidos };
+    for (const item of estado.devolucoes || []) {
+      if (item.substitui_id) substituidos.add(item.substitui_id);
+      if (!item.cancelado_em) {
+        devolvidos.set(item.emprestimo_id,
+          (devolvidos.get(item.emprestimo_id) || 0) + valorLegadoEmCentavos(item.valor));
+      }
+      if (afetaCaixa({ ...item, tipo: "devolucao" }, abertura, ate)) caixa -= valorLegadoEmCentavos(item.valor);
+    }
+    for (const item of estado.emprestimos || []) {
+      const pago = devolvidos.get(item.id) || 0;
+      const restante = item.cancelado_em ? 0 : Math.max(0, valorLegadoEmCentavos(item.valor) - pago);
+      emprestimos.set(item.id, { item, pago, restante });
+      if (afetaCaixa({ ...item, tipo: "emprestimo" }, abertura, ate)) caixa += valorLegadoEmCentavos(item.valor);
+      if (!item.cancelado_em && item.data <= ate) {
+        pendencias[item.pessoa] += restante;
+        detalhePendencias[item.pessoa].emprestimos += restante;
+      }
+    }
+    return { caixa, despesas, pendencias, aConciliar, semPagador, substituidos,
+      emprestimos, convertidos, detalhePendencias };
   }
 
   function normalizarLancamento(item) {
@@ -126,12 +157,41 @@
     if (typeof observacao !== "string") throw new Error("Há uma observação inválida no arquivo.");
     return {
       id, tipo, data, valor: valor / 100, descricao, categoria,
-      pago_por: tipo === "despesa" ? pagoPor || null : null, observacao: observacao || null, criado_em: criado
+      pago_por: tipo === "despesa" ? pagoPor || null : null, observacao: item.observacao == null ? null : observacao, criado_em: criado
     };
   }
 
   /** Adapta os backups legados e valida o formato v3 antes do envio transacional. */
   function prepararBackup(arquivo) {
+    if (arquivo?.versao === 4) {
+      const base = prepararBackup({ ...arquivo, versao: 3 });
+      if (!Array.isArray(arquivo.emprestimos) || !Array.isArray(arquivo.devolucoes)) {
+        throw new Error("O backup não contém os empréstimos e suas devoluções.");
+      }
+      const ids = new Set([...base.lancamentos, ...base.movimentos].map(item => item.id));
+      const temporal = valor => typeof valor === "string" && Number.isFinite(Date.parse(valor));
+      for (const item of [...arquivo.emprestimos, ...arquivo.devolucoes]) {
+        if (!item || !UUID.test(item.id) || ids.has(item.id) || !dataValida(item.data)
+          || !(centavos(item.valor) > 0) || !temporal(item.criado_em)
+          || (item.cancelado_em != null && !temporal(item.cancelado_em))
+          || (item.observacao != null && (typeof item.observacao !== "string" || item.observacao.length > 160))) {
+          throw new Error("O backup contém um empréstimo ou devolução inválido.");
+        }
+        ids.add(item.id);
+      }
+      for (const item of arquivo.emprestimos) {
+        if (!PAGADORES.includes(item.pessoa)
+          || (item.origem_despesa_id != null && (typeof item.origem_despesa_id !== "string" || !item.retrato_original))) {
+          throw new Error("O backup contém uma origem de empréstimo inválida.");
+        }
+      }
+      for (const item of arquivo.devolucoes) {
+        if (!UUID.test(item.emprestimo_id) || (item.substitui_id != null && !UUID.test(item.substitui_id))) {
+          throw new Error("O backup contém uma devolução sem empréstimo válido.");
+        }
+      }
+      return { ...base, emprestimos: arquivo.emprestimos, devolucoes: arquivo.devolucoes };
+    }
     const antigos = Array.isArray(arquivo);
     if (!antigos && (!arquivo || ![undefined, 1, 2, 3].includes(arquivo.versao))) {
       throw new Error("Versão de backup não reconhecida.");

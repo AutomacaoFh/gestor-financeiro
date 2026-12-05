@@ -625,7 +625,7 @@
   </style>
   <link rel="stylesheet" href="precificador.css?v=7" />
   <link rel="stylesheet" href="fornecedores.css?v=7" />
-  <link rel="stylesheet" href="financeiro.css?v=8" />
+  <link rel="stylesheet" href="financeiro.css?v=9" />
   <link rel="stylesheet" href="interface.css?v=7" />
 </head>
 
@@ -784,6 +784,11 @@
         <div><span>Bruna a receber</span><strong id="caixaBruna">—</strong></div>
       </div>
       <p class="status" id="caixaNota"></p>
+      <details id="caixaPendenciasDetalhe" class="oculto">
+        <summary>Origem das pendências</summary>
+        <p class="status" id="caixaDetalheFelipe"></p>
+        <p class="status" id="caixaDetalheBruna"></p>
+      </details>
       <div class="caixa-controles">
         <details id="caixaAbertura">
           <summary id="caixaAberturaRotulo">Definir saldo inicial</summary>
@@ -802,6 +807,7 @@
             <button type="submit" class="botao-secundario" id="caixaAberturaSalvar">Salvar saldo inicial</button>
           </form>
         </details>
+        <button id="botaoDevolverEmprestimo" type="button" class="botao-secundario oculto">Devolver empréstimo</button>
         <button id="botaoAporte" type="button" class="botao-secundario">Registrar aporte</button>
         <button id="botaoConciliarAntigas" type="button" class="botao-secundario oculto">Ver despesas a conciliar</button>
       </div>
@@ -834,8 +840,13 @@
                 <input type="radio" name="tipo" value="reembolso" />
                 Reembolso
               </label>
+              <label id="rotuloTipoEmprestimo" class="oculto" title="Empréstimo recebido">
+                <input type="radio" name="tipo" value="emprestimo" />
+                Empréstimo
+              </label>
             </div>
             <input type="radio" id="tipoAporte" name="tipo" value="aporte" hidden />
+            <input type="radio" id="tipoDevolucao" name="tipo" value="devolucao" hidden />
           </div>
 
           <div class="linha-campos">
@@ -872,6 +883,25 @@
                 <option value="">Selecione a pessoa primeiro</option>
               </select>
               <p id="reembolsoDetalhe" class="status" aria-live="polite"></p>
+            </div>
+          </div>
+          <div id="camposEmprestimo" class="oculto">
+            <div class="campo">
+              <label for="emprestimoPessoa">Quem emprestou à empresa?</label>
+              <select id="emprestimoPessoa">
+                <option value="">Selecione</option>
+                <option value="Felipe">Felipe</option>
+                <option value="Bruna">Bruna</option>
+              </select>
+            </div>
+            <p class="status">O dinheiro entra no caixa e fica a devolver a esta pessoa. Não conta como receita.</p>
+            <p id="emprestimoConversaoNota" class="aviso oculto"></p>
+          </div>
+          <div id="camposDevolucao" class="oculto">
+            <div class="campo">
+              <label for="devolucaoOriginal">Empréstimo original</label>
+              <select id="devolucaoOriginal" aria-describedby="devolucaoDetalhe"></select>
+              <p id="devolucaoDetalhe" class="status" aria-live="polite"></p>
             </div>
           </div>
           <p id="notaAporte" class="aviso oculto">O aporte aumenta o caixa da empresa. Ele fica separado das receitas de venda.</p>
@@ -969,6 +999,8 @@
             <option value="despesa">Somente despesas</option>
             <option value="reembolso">Somente reembolsos</option>
             <option value="aporte">Somente aportes</option>
+            <option value="emprestimo">Somente empréstimos recebidos</option>
+            <option value="devolucao">Somente devoluções de empréstimos</option>
             <option value="a_conciliar">Despesas a conciliar</option>
           </select>
 
@@ -1948,7 +1980,7 @@
   </script>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="reembolsos.js?v=8"></script>
+  <script src="reembolsos.js?v=9"></script>
   <script>
     // Preencha estes dois valores depois de criar a tabela no Supabase.
     // Use somente a Project URL e a Publishable key. Nunca use Secret ou service_role.
@@ -2014,9 +2046,12 @@
       "caixaAberturaSalvar", "botaoAporte", "botaoConciliarAntigas", "avisoDadosFinanceiros",
       "rotuloTipoReembolso", "camposReembolso", "reembolsoPessoa", "reembolsoDespesa", "reembolsoDetalhe",
       "notaAporte", "campoDescricao", "campoCategoria", "erroLancamento", "dialogoConciliar",
+      "rotuloTipoEmprestimo", "camposEmprestimo", "emprestimoPessoa", "emprestimoConversaoNota",
+      "camposDevolucao", "devolucaoOriginal", "devolucaoDetalhe", "botaoDevolverEmprestimo",
+      "caixaPendenciasDetalhe", "caixaDetalheFelipe", "caixaDetalheBruna",
       "formConciliacao", "conciliacaoDespesa", "conciliacaoSituacao", "conciliacaoSalvar", "conciliacaoFechar"
     ].map(id => [id, document.getElementById(id)]));
-    const caixaVazio = () => ({ abertura: null, conciliacoes: {}, movimentos: [] });
+    const caixaVazio = () => ({ abertura: null, conciliacoes: {}, movimentos: [], emprestimos: [], devolucoes: [] });
 
     let lancamentos = [];
     let usuarioAtual = null;
@@ -2025,6 +2060,8 @@
     let contextoCaixa = gf.calcular([], estadoCaixa);
     let dadosCarregados = false;
     let moduloCaixaPronto = false;
+    let moduloEmprestimoPronto = false;
+    let despesaParaConverter = null;
     let numeroConsulta = 0;
     let idSolicitacao = null;
     let conciliacaoSelecionada = null;
@@ -2088,6 +2125,19 @@
       const ehDespesa = tipo === "despesa";
       const ehReembolso = tipo === "reembolso";
       const ehAporte = tipo === "aporte";
+      const ehEmprestimo = tipo === "emprestimo";
+      const ehDevolucao = tipo === "devolucao";
+      const convertendo = Boolean(despesaParaConverter);
+      campos.camposEmprestimo.classList.toggle("oculto", !ehEmprestimo);
+      campos.camposDevolucao.classList.toggle("oculto", !ehDevolucao);
+      campos.emprestimoPessoa.disabled = !ehEmprestimo || convertendo;
+      campos.emprestimoPessoa.required = ehEmprestimo && !convertendo;
+      campos.devolucaoOriginal.disabled = !ehDevolucao || Boolean(elementos.id.value);
+      campos.devolucaoOriginal.required = ehDevolucao && !elementos.id.value;
+      elementos.data.readOnly = convertendo;
+      elementos.valor.readOnly = convertendo;
+      campos.emprestimoConversaoNota.classList.toggle("oculto", !convertendo);
+      if (ehDevolucao) atualizarOpcoesDevolucao();
       const comum = ehDespesa || tipo === "receita";
       const editando = Boolean(elementos.id.value);
       elementos.campoPagoPor.classList.toggle("oculto", !ehDespesa);
@@ -2106,7 +2156,9 @@
       campos.reembolsoDespesa.required = ehReembolso && !editando;
       campos.reembolsoDespesa.disabled = !ehReembolso || editando;
       for (const radio of elementos.form.querySelectorAll('input[name="tipo"]')) {
-        radio.disabled = (editando && !comum && radio.value !== tipo)
+        radio.disabled = (convertendo && radio.value !== "emprestimo")
+          || (["emprestimo","devolucao"].includes(radio.value) && (!moduloEmprestimoPronto || editando && comum))
+          || (editando && !comum && radio.value !== tipo)
           || (radio.value === "reembolso" && (!moduloCaixaPronto || (editando && comum)));
       }
       elementos.tituloFormulario.textContent = ehAporte ? (editando ? "Corrigir aporte" : "Registrar aporte")
@@ -2114,6 +2166,13 @@
         : editando ? "Editar lançamento" : "Novo lançamento";
       elementos.botaoSalvar.textContent = editando ? (comum ? "Salvar alteração" : "Salvar correção")
         : comum ? "Adicionar lançamento" : (ehAporte ? "Salvar aporte" : "Salvar reembolso");
+      if (ehEmprestimo) {
+        elementos.tituloFormulario.textContent = convertendo ? "Corrigir como empréstimo" : "Empréstimo recebido";
+        elementos.botaoSalvar.textContent = convertendo ? "Confirmar correção" : "Salvar empréstimo";
+      } else if (ehDevolucao) {
+        elementos.tituloFormulario.textContent = editando ? "Corrigir devolução" : "Devolver empréstimo";
+        elementos.botaoSalvar.textContent = editando ? "Salvar correção" : "Salvar devolução";
+      }
       elementos.botaoCancelar.classList.toggle("oculto", comum && !editando);
       elementos.botaoSalvar.disabled = !dadosCarregados || envioEmCurso;
       if (ehReembolso) atualizarOpcoesReembolso();
@@ -2250,6 +2309,7 @@
     function limparFormulario() {
       elementos.form.reset();
       idSolicitacao = null;
+      despesaParaConverter = null;
       mostrarErroLancamento();
       elementos.id.value = "";
       elementos.data.value = gf.hoje();
@@ -2258,10 +2318,11 @@
     }
 
     function atualizarResumo() {
-      const receitas = lancamentos
+      const efetivos = lancamentos.filter(item => !contextoCaixa.convertidos.has(item.id));
+      const receitas = efetivos
         .filter(item => item.tipo === "receita")
         .reduce((total, item) => total + Number(item.valor), 0);
-      const despesas = lancamentos
+      const despesas = efetivos
         .filter(item => item.tipo === "despesa")
         .reduce((total, item) => total + Number(item.valor), 0);
       const saldo = receitas - despesas;
@@ -2307,10 +2368,18 @@
         : "Cadastre uma despesa para iniciar o acompanhamento";
     }
 
-    function obterLancamentosFiltrados() {
-      const busca = elementos.filtroBusca.value.trim().toLowerCase();
-      const tipo = elementos.filtroTipo.value;
-      const mes = elementos.filtroMes.value;
+    function obterRegistrosHistorico() {
+      const porId = new Map(lancamentos.map(item => [item.id,item]));
+      const emprestimos = estadoCaixa.emprestimos.map(item => ({
+        ...item, tipo: "emprestimo", criadoEm: item.criado_em, pagoPor: item.pessoa,
+        descricao: `Empréstimo de ${item.pessoa}`, categoria: "Empréstimos",
+        origemDespesa: porId.get(item.origem_despesa_id)
+      }));
+      const devolucoes = estadoCaixa.devolucoes.map(item => {
+        const original = contextoCaixa.emprestimos.get(item.emprestimo_id)?.item;
+        return { ...item, tipo: "devolucao", criadoEm: item.criado_em, original,
+          descricao: `Devolução a ${original?.pessoa || "—"}`, categoria: "Empréstimos" };
+      });
       const movimentos = moduloCaixaPronto ? estadoCaixa.movimentos.map(mov => {
         const despesa = contextoCaixa.despesas.get(mov.despesa_id)?.item;
         return {
@@ -2319,10 +2388,20 @@
           categoria: despesa?.categoria || "Caixa da empresa", despesa
         };
       }) : [];
-      return [...lancamentos, ...movimentos]
+      return [...lancamentos.map(item => ({
+        ...item, convertido: contextoCaixa.convertidos.has(item.id)
+      })), ...movimentos, ...emprestimos, ...devolucoes];
+    }
+
+    function obterLancamentosFiltrados() {
+      const busca = elementos.filtroBusca.value.trim().toLowerCase();
+      const tipo = elementos.filtroTipo.value;
+      const mes = elementos.filtroMes.value;
+      return obterRegistrosHistorico()
         .filter(item => {
           const correspondeBusca = !busca || [item.descricao, item.categoria, item.observacao,
-            item.pagoPor, item.despesa?.descricao].some(valor => String(valor ?? "").toLowerCase().includes(busca));
+            item.pagoPor, item.despesa?.descricao, item.origemDespesa?.descricao, item.original?.pessoa]
+            .some(valor => String(valor ?? "").toLowerCase().includes(busca));
           const pendencia = contextoCaixa.despesas.get(item.id);
           const correspondeTipo = tipo === "todos" || item.tipo === tipo
             || (tipo === "a_conciliar" && pendencia?.situacao === "a_conciliar" && pendencia.restante > 0);
@@ -2333,7 +2412,13 @@
     }
 
     function rotuloSituacao(item) {
+      if (item.convertido) return "Convertido em empréstimo · fora do total de despesas";
       if (item.cancelado_em) return contextoCaixa.substituidos.has(item.id) ? "Corrigido" : "Cancelado";
+      if (item.tipo === "emprestimo") {
+        const pendencia = contextoCaixa.emprestimos.get(item.id);
+        return pendencia?.restante > 0 ? `A devolver: ${moeda(pendencia.restante / 100)}` : "Empréstimo devolvido";
+      }
+      if (item.tipo === "devolucao") return "Devolução do empréstimo · sem efeito no resultado";
       const pendencia = contextoCaixa.despesas.get(item.id);
       if (!pendencia) return "";
       if (pendencia.restante === 0 && pendencia.pago > 0) return "Reembolsada";
@@ -2345,39 +2430,62 @@
     function renderizarTabela() {
       const dados = obterLancamentosFiltrados();
       const hoje = gf.hoje();
+      const origensComHistorico = new Set(estadoCaixa.emprestimos.map(item => item.origem_despesa_id).filter(Boolean));
       const botao = (acao, item, texto, classe = "") =>
         `<button class="botao-icone ${classe}" type="button" data-acao="${acao}" data-id="${escaparHtml(item.id)}"${dadosCarregados ? "" : " disabled"}>${texto}</button>`;
       elementos.tabela.innerHTML = dados.map(item => {
         const tipoClasse = Object.hasOwn(gf.TIPOS, item.tipo) ? item.tipo : "outro";
-        const entrada = ["receita", "aporte"].includes(item.tipo);
+        const entrada = ["receita", "aporte", "emprestimo"].includes(item.tipo);
         const movimento = ["reembolso", "aporte"].includes(item.tipo);
-        const valorClasse = item.cancelado_em ? "neutro" : (entrada ? "positivo" : "negativo");
+        const semEfeito = item.cancelado_em || item.convertido;
+        const valorClasse = semEfeito ? "neutro" : (entrada ? "positivo" : "negativo");
         const status = rotuloSituacao(item);
         const pendencia = contextoCaixa.despesas.get(item.id);
         const acoes = [];
-        if (!item.cancelado_em) {
-          acoes.push(botao(movimento ? "corrigir" : "editar", item, movimento ? "Corrigir" : "Editar"));
-          if (movimento) acoes.push(botao("cancelar-movimento", item, "Cancelar registro", "excluir"));
-          else if (!pendencia?.vinculado && !pendencia?.conciliacao) acoes.push(botao("excluir", item, "Excluir", "excluir"));
-          if (pendencia?.restante > 0 && item.data <= hoje) {
-            if (pendencia.situacao !== "dispensado") acoes.push(botao("reembolsar", item, "Reembolsar"));
-            acoes.push(botao("conciliar", item, "Conciliar"));
+        if (!semEfeito) {
+          if (item.tipo === "emprestimo") {
+            const emprestimo = contextoCaixa.emprestimos.get(item.id);
+            if (emprestimo?.restante > 0) acoes.push(botao("devolver", item, "Devolver"));
+            if (!emprestimo?.pago) acoes.push(botao("cancelar-emprestimo", item,
+              item.origem_despesa_id ? "Desfazer conversão" : "Cancelar registro", "excluir"));
+          } else if (item.tipo === "devolucao") {
+            acoes.push(botao("corrigir-devolucao", item, "Corrigir"));
+            acoes.push(botao("cancelar-devolucao", item, "Cancelar registro", "excluir"));
+          } else {
+            if (!origensComHistorico.has(item.id)) {
+              acoes.push(botao(movimento ? "corrigir" : "editar", item, movimento ? "Corrigir" : "Editar"));
+            }
+            if (movimento) acoes.push(botao("cancelar-movimento", item, "Cancelar registro", "excluir"));
+            else if (!pendencia?.vinculado && !pendencia?.conciliacao && !origensComHistorico.has(item.id)) {
+              acoes.push(botao("excluir", item, "Excluir", "excluir"));
+            }
+            if (pendencia?.restante > 0 && item.data <= hoje) {
+              if (pendencia.situacao !== "dispensado") acoes.push(botao("reembolsar", item, "Reembolsar"));
+              acoes.push(botao("conciliar", item, "Conciliar"));
+            }
+            if (moduloEmprestimoPronto && gf.ePessoal(item) && !pendencia?.vinculado) {
+              acoes.push(botao("converter-emprestimo", item, "Corrigir como empréstimo"));
+            }
           }
         }
+        const vinculo = item.despesa ? `Despesa: ${item.despesa.descricao} · ${formatarData(item.despesa.data)}`
+          : item.origemDespesa ? `Origem preservada: ${item.origemDespesa.descricao}`
+          : item.original ? `Empréstimo de ${item.original.pessoa} · ${formatarData(item.original.data)} · ${moeda(item.original.valor)}` : "";
 
         return `
           <tr>
             <td data-label="Data">${escaparHtml(formatarData(item.data))}</td>
             <td data-label="Descrição">
               <strong>${escaparHtml(item.descricao)}</strong>
-              ${item.despesa ? `<div class="status">Despesa: ${escaparHtml(item.despesa.descricao)} · ${escaparHtml(formatarData(item.despesa.data))}</div>` : ""}
+              ${vinculo ? `<div class="status">${escaparHtml(vinculo)}</div>` : ""}
               ${item.observacao ? `<div class="status">${escaparHtml(item.observacao)}</div>` : ""}
               ${status ? `<div class="status">${escaparHtml(status)}</div>` : ""}
             </td>
             <td data-label="Categoria">${escaparHtml(item.categoria)}</td>
-            <td data-label="Pago por">${escaparHtml(item.tipo === "despesa" ? item.pagoPor || "Não informado" : item.tipo === "reembolso" ? "Empresa" : "—")}</td>
+            <td data-label="Pago por">${escaparHtml(item.tipo === "despesa" ? item.pagoPor || "Não informado"
+              : ["reembolso","devolucao"].includes(item.tipo) ? "Empresa" : item.tipo === "emprestimo" ? item.pessoa : "—")}</td>
             <td data-label="Tipo"><span class="etiqueta etiqueta-${tipoClasse}">${gf.TIPOS[tipoClasse] || "Outro"}</span></td>
-            <td data-label="Valor" class="${valorClasse}"><strong>${item.cancelado_em ? "" : entrada ? "+ " : "- "}${moeda(item.valor)}</strong></td>
+            <td data-label="Valor" class="${valorClasse}"><strong>${semEfeito ? "" : entrada ? "+ " : "- "}${moeda(item.valor)}</strong></td>
             <td data-label="Ações"><div class="acoes-tabela">${acoes.join("")}</div></td>
           </tr>`;
       }).join("");
@@ -2387,9 +2495,20 @@
     function atualizarCaixa() {
       campos.caixaFinanceiro.classList.toggle("oculto", !moduloCaixaPronto);
       campos.rotuloTipoReembolso.classList.toggle("oculto", !moduloCaixaPronto);
-      campos.avisoDadosFinanceiros.classList.toggle("oculto", !usuarioAtual || (dadosCarregados && moduloCaixaPronto));
+      campos.rotuloTipoEmprestimo.classList.toggle("oculto", !moduloEmprestimoPronto);
+      campos.botaoDevolverEmprestimo.classList.toggle("oculto", !moduloEmprestimoPronto);
+      campos.caixaPendenciasDetalhe.classList.toggle("oculto", !moduloEmprestimoPronto);
+      campos.botaoDevolverEmprestimo.disabled = !dadosCarregados;
+      for (const pessoa of ["Felipe","Bruna"]) {
+        const detalhe = contextoCaixa.detalhePendencias[pessoa];
+        campos["caixaDetalhe" + pessoa].textContent =
+          `${pessoa}: ${moeda(detalhe.despesas / 100)} em despesas pessoais + ${moeda(detalhe.emprestimos / 100)} em empréstimos.`;
+      }
+      campos.avisoDadosFinanceiros.classList.toggle("oculto", !usuarioAtual || (dadosCarregados && moduloCaixaPronto && moduloEmprestimoPronto));
       campos.avisoDadosFinanceiros.textContent = dadosCarregados
-        ? "O módulo de caixa e reembolsos ainda não foi instalado. Os lançamentos habituais continuam disponíveis."
+        ? moduloCaixaPronto
+          ? "O módulo de empréstimos aguarda a instalação do SQL da v9. Os lançamentos e reembolsos continuam disponíveis."
+          : "O módulo de caixa e reembolsos ainda não foi instalado. Os lançamentos habituais continuam disponíveis."
         : "Os dados ainda não estão disponíveis. Se o aviso continuar, atualize a página.";
       campos.botaoAporte.disabled = !dadosCarregados;
       campos.caixaAberturaSalvar.disabled = !dadosCarregados;
@@ -2435,7 +2554,12 @@
         pagoPor: normalizarPagoPor(linha.pago_por),
         observacao: linha.observacao || "",
         criadoEm: linha.criado_em,
-        novo: linha.gf_v8_novo === true
+        novo: linha.gf_v8_novo === true,
+        retrato: {
+          id: String(linha.id), tipo: linha.tipo, data: linha.data, valor: linha.valor,
+          descricao: linha.descricao, categoria: linha.categoria, pago_por: linha.pago_por,
+          observacao: linha.observacao, criado_em: linha.criado_em
+        }
       };
     }
 
@@ -2469,8 +2593,15 @@
       const consulta = ++numeroConsulta;
       const atual = () => usuarioAtual?.id === usuario && consulta === numeroConsulta;
       try {
-        const { data, error } = await supabaseClient.rpc("gf_v8_estado");
+        let resposta = await supabaseClient.rpc("gf_v9_estado");
         if (!atual()) return false;
+        const faltando = erro => ["PGRST202","42883"].includes(erro?.code);
+        const temEmprestimo = !resposta.error;
+        if (resposta.error && faltando(resposta.error)) {
+          resposta = await supabaseClient.rpc("gf_v8_estado");
+          if (!atual()) return false;
+        }
+        const { data, error } = resposta;
         let linhas;
         if (error) {
           if (!["PGRST202", "42883"].includes(error.code)) throw error;
@@ -2478,13 +2609,17 @@
           if (!atual()) return false;
           estadoCaixa = caixaVazio();
           moduloCaixaPronto = false;
+          moduloEmprestimoPronto = false;
         } else {
           if (!data?.marco || !data.dia_marco || !Array.isArray(data.lancamentos)
               || !Array.isArray(data.movimentos) || !data.conciliacoes) {
             throw new Error("A configuração de caixa está incompleta.");
           }
+          if (temEmprestimo && (data.versao_emprestimos !== 9 || !Array.isArray(data.emprestimos)
+            || !Array.isArray(data.devolucoes))) throw new Error("A configuração de empréstimos está incompleta.");
           linhas = data.lancamentos;
-          estadoCaixa = { ...data, movimentos: data.movimentos.map(mov => ({
+          moduloEmprestimoPronto = temEmprestimo;
+          estadoCaixa = { ...caixaVazio(), ...data, movimentos: data.movimentos.map(mov => ({
             ...mov, despesa_id: mov.despesa_id == null ? null : String(mov.despesa_id)
           })) };
           moduloCaixaPronto = true;
@@ -2546,6 +2681,7 @@
         numeroConsulta++;
         dadosCarregados = false;
         moduloCaixaPronto = false;
+        moduloEmprestimoPronto = false;
         lancamentos = [];
         estadoCaixa = caixaVazio();
         usuarioCarregadoId = null;
@@ -2762,6 +2898,94 @@
       return existente ? "Lançamento atualizado." : "Lançamento adicionado.";
     }
 
+    function devolucaoEmEdicao() {
+      return estadoCaixa.devolucoes.find(item => item.id === elementos.id.value && !item.cancelado_em);
+    }
+
+    function atualizarOpcoesDevolucao(idSelecionado = campos.devolucaoOriginal.value) {
+      const anterior = devolucaoEmEdicao();
+      const opcoes = document.createDocumentFragment();
+      opcoes.append(new Option("Selecione o empréstimo", ""));
+      for (const pendencia of contextoCaixa.emprestimos.values()) {
+        const { item, restante } = pendencia;
+        if (item.cancelado_em) continue;
+        const limite = restante + (anterior?.emprestimo_id === item.id ? gf.centavos(anterior.valor) : 0);
+        if (limite <= 0) continue;
+        opcoes.append(new Option(`${item.pessoa} · ${formatarData(item.data)} · saldo ${moeda(limite / 100)}`, item.id));
+      }
+      campos.devolucaoOriginal.replaceChildren(opcoes);
+      campos.devolucaoOriginal.value = idSelecionado;
+      mostrarDetalheDevolucao();
+    }
+
+    function mostrarDetalheDevolucao() {
+      const pendencia = contextoCaixa.emprestimos.get(campos.devolucaoOriginal.value);
+      const anterior = devolucaoEmEdicao();
+      const limite = (pendencia?.restante || 0) + (gf.centavos(anterior?.valor) || 0);
+      campos.devolucaoDetalhe.textContent = pendencia
+        ? `Devolver a ${pendencia.item.pessoa}. Limite: ${moeda(limite / 100)}. Informe a data real da devolução.`
+        : "Selecione o empréstimo para registrar uma devolução parcial ou total.";
+    }
+
+    function iniciarDevolucao(emprestimoId = "", anterior = null) {
+      if (envioEmCurso || !moduloEmprestimoPronto) return;
+      limparFormulario();
+      elementos.id.value = anterior?.id || "";
+      elementos.data.value = anterior?.data || gf.hoje();
+      elementos.valor.value = anterior?.valor ?? "";
+      elementos.observacao.value = anterior?.observacao || "";
+      selecionarTipo("devolucao");
+      atualizarOpcoesDevolucao(emprestimoId);
+      focarFormulario(elementos.valor);
+    }
+
+    function iniciarConversao(item) {
+      if (envioEmCurso || !moduloEmprestimoPronto || !gf.ePessoal(item)) return;
+      limparFormulario();
+      despesaParaConverter = item;
+      elementos.data.value = item.data;
+      elementos.valor.value = item.valor;
+      elementos.observacao.value = item.observacao || "";
+      campos.emprestimoPessoa.value = item.pagoPor;
+      campos.emprestimoConversaoNota.textContent =
+        `Você está corrigindo "${item.descricao}". Confirme apenas se foi um Pix para a empresa, sem compra direta. O original será preservado e sairá das despesas. Confira o saldo inicial para não somar novamente esse Pix.`;
+      selecionarTipo("emprestimo");
+      focarFormulario(elementos.observacao);
+    }
+
+    async function salvarEmprestimo(tipo, valorCentavos) {
+      if (!moduloEmprestimoPronto || !globalThis.crypto?.randomUUID) {
+        throw new Error("O módulo de empréstimos não está disponível. Confira a instalação e abra o site por HTTPS.");
+      }
+      const data = elementos.data.value;
+      if (data > gf.hoje()) throw new Error("Informe a data real, sem usar uma data futura.");
+      if (tipo === "emprestimo") {
+        const origem = despesaParaConverter;
+        if (origem && !confirm(
+          `Converter "${origem.descricao}" de ${moeda(origem.valor)} em empréstimo de ${origem.pagoPor}? A despesa deixa de entrar no resultado, e o original fica no histórico. Só confirme se foi uma transferência para a empresa.`
+        )) return null;
+        await executarRpc("gf_v9_receber", {
+          p_id: (idSolicitacao ||= crypto.randomUUID()), p_pessoa: campos.emprestimoPessoa.value,
+          p_data: data, p_valor: valorCentavos / 100, p_observacao: elementos.observacao.value,
+          p_origem_id: origem?.id || null, p_retrato: origem?.retrato || null
+        });
+        return origem ? "Classificação corrigida. O original foi preservado." : "Empréstimo recebido registrado.";
+      }
+      const anterior = devolucaoEmEdicao();
+      if (elementos.id.value && !anterior) throw new Error("A devolução já foi corrigida ou cancelada. Atualize a página.");
+      const original = contextoCaixa.emprestimos.get(campos.devolucaoOriginal.value);
+      if (!original || original.item.cancelado_em) throw new Error("Selecione um empréstimo disponível.");
+      const limite = original.restante + (gf.centavos(anterior?.valor) || 0);
+      if (valorCentavos > limite) throw new Error("O valor ultrapassa o saldo pendente deste empréstimo.");
+      if (data < original.item.data) throw new Error("A devolução não pode ser anterior ao empréstimo.");
+      await executarRpc("gf_v9_devolver", {
+        p_id: (idSolicitacao ||= crypto.randomUUID()), p_emprestimo_id: original.item.id,
+        p_data: data, p_valor: valorCentavos / 100, p_observacao: elementos.observacao.value,
+        p_substitui_id: anterior?.id || null
+      });
+      return anterior ? "Correção da devolução registrada." : "Devolução do empréstimo registrada.";
+    }
+
     async function salvarMovimentoCaixa(tipo, valorCentavos) {
       if (!moduloCaixaPronto) throw new Error("O módulo de reembolso ainda não está instalado.");
       const data = elementos.data.value;
@@ -2809,10 +3033,11 @@
       envioEmCurso = true;
       atualizarCampoPagoPor();
       try {
-        const mensagem = ["reembolso", "aporte"].includes(tipo)
-          ? await salvarMovimentoCaixa(tipo, valorCentavos)
+        const mensagem = ["emprestimo","devolucao"].includes(tipo)
+          ? await salvarEmprestimo(tipo,valorCentavos)
+          : ["reembolso", "aporte"].includes(tipo) ? await salvarMovimentoCaixa(tipo, valorCentavos)
           : await salvarLancamentoComum(tipo, valorCentavos / 100);
-        if (usuarioAtual?.id !== usuario) return;
+        if (!mensagem || usuarioAtual?.id !== usuario) return;
         limparFormulario();
         await atualizarDepoisDeSalvar(usuario, mensagem);
       } catch (erro) {
@@ -2832,6 +3057,28 @@
       const item = lancamentos.find(registro => registro.id === id);
       const pendencia = contextoCaixa.despesas.get(id);
       const movimento = estadoCaixa.movimentos.find(registro => registro.id === id && !registro.cancelado_em);
+      if (acao === "converter-emprestimo" && item) iniciarConversao(item);
+      if (acao === "devolver") iniciarDevolucao(id);
+      if (acao === "corrigir-devolucao") {
+        const devolucao = estadoCaixa.devolucoes.find(registro => registro.id === id && !registro.cancelado_em);
+        if (devolucao) iniciarDevolucao(devolucao.emprestimo_id,devolucao);
+      }
+      if (["cancelar-emprestimo","cancelar-devolucao"].includes(acao) && moduloEmprestimoPronto) {
+        const emprestimo = estadoCaixa.emprestimos.find(registro => registro.id === id);
+        const mensagem = emprestimo?.origem_despesa_id
+          ? "Desfazer a conversão? O lançamento original volta a contar como despesa e o empréstimo é cancelado. Nada será apagado."
+          : "Cancelar este registro? Ele ficará no histórico sem afetar os cálculos. Isso não desfaz a transferência bancária.";
+        if (!confirm(mensagem)) return;
+        botao.disabled = true;
+        try {
+          await executarRpc(acao === "cancelar-emprestimo" ? "gf_v9_cancelar_emprestimo" : "gf_v9_cancelar_devolucao", {p_id:id});
+          await atualizarDepoisDeSalvar(usuario,"Registro cancelado, histórico preservado.");
+        } catch (erro) {
+          console.error("Falha ao cancelar empréstimo ou devolução.",erro.code || erro.name);
+          if (usuarioAtual?.id === usuario) mostrarToast(mensagemErro(erro,"Não foi possível cancelar. Atualize a página."));
+        } finally { botao.disabled = false; }
+        return;
+      }
       if (acao === "reembolsar" && pendencia) iniciarReembolso(pendencia);
       if (acao === "corrigir" && movimento) {
         const despesa = contextoCaixa.despesas.get(movimento.despesa_id);
@@ -2928,6 +3175,8 @@
     });
 
     campos.conciliacaoFechar.addEventListener("click", () => campos.dialogoConciliar.close());
+    campos.devolucaoOriginal.addEventListener("change",mostrarDetalheDevolucao);
+    campos.botaoDevolverEmprestimo.addEventListener("click",() => iniciarDevolucao());
     campos.botaoAporte.addEventListener("click", () => iniciarAporte());
     campos.botaoConciliarAntigas.addEventListener("click", () => {
       elementos.filtroTipo.value = "a_conciliar";
@@ -2966,7 +3215,7 @@
       if (!dadosCarregados) return;
       const backup = {
         aplicativo: "Gestor Financeiro da Empresa",
-        versao: moduloCaixaPronto ? 3 : 2,
+        versao: moduloEmprestimoPronto ? 4 : moduloCaixaPronto ? 3 : 2,
         exportadoEm: new Date().toISOString(),
         lancamentos
       };
@@ -2975,6 +3224,15 @@
         backup.movimentos = estadoCaixa.movimentos;
         backup.conciliacoes = Object.fromEntries([...contextoCaixa.despesas]
           .map(([id, despesa]) => [id, despesa.situacao]));
+      }
+      if (moduloEmprestimoPronto) {
+        backup.lancamentos = lancamentos.map(item => ({ ...item.retrato, gf_v8_novo: item.novo }));
+        backup.emprestimos = estadoCaixa.emprestimos;
+        backup.devolucoes = estadoCaixa.devolucoes;
+        // Mantém também as conciliações das origens convertidas, fora das pendências atuais.
+        const baseHistorica = gf.calcular(lancamentos,{ ...estadoCaixa, emprestimos: [], devolucoes: [] });
+        backup.conciliacoes = { ...estadoCaixa.conciliacoes,
+          ...Object.fromEntries([...baseHistorica.despesas].map(([id,item]) => [id,item.situacao])) };
       }
       baixarArquivo(JSON.stringify(backup, null, 2), `backup-financeiro-${gf.hoje()}.json`, "application/json;charset=utf-8");
       mostrarToast("Backup dos lançamentos exportado.");
@@ -2988,14 +3246,19 @@
       elementos.importarJson.disabled = true;
       try {
         const backup = gf.prepararBackup(JSON.parse(await arquivo.text()));
+        if (!moduloEmprestimoPronto && backup.emprestimos) {
+          throw new Error("Instale a atualização de empréstimos antes de importar um backup da versão 4.");
+        }
         if (usuarioAtual?.id !== usuario) return;
         if (!confirm(
-          `Importar ${backup.lancamentos.length} lançamento(s) e ${backup.movimentos.length} movimentação(ões) de caixa? Só serão acrescentados registros ausentes. Os atuais não serão substituídos.`
+          `Importar ${backup.lancamentos.length} lançamento(s) e ${backup.movimentos.length + (backup.emprestimos?.length || 0) + (backup.devolucoes?.length || 0)} movimentação(ões) de caixa? Só serão acrescentados registros ausentes. Os atuais não serão substituídos.`
         )) return;
-        const resumo = await executarRpc("gf_v8_importar", { p_backup: backup });
+        const resumo = await executarRpc(moduloEmprestimoPronto ? "gf_v9_importar" : "gf_v8_importar", {
+          p_backup: { ...backup, emprestimos: backup.emprestimos || [], devolucoes: backup.devolucoes || [] }
+        });
         if (usuarioAtual?.id !== usuario) return;
         await atualizarDepoisDeSalvar(usuario,
-          `Importados: ${resumo.lancamentos} lançamento(s), ${resumo.movimentos} movimentação(ões). ${resumo.ignorados} ID(s) já existiam.`);
+          `Importados: ${resumo.lancamentos} lançamento(s), ${resumo.movimentos + (resumo.emprestimos || 0) + (resumo.devolucoes || 0)} movimentação(ões). ${resumo.ignorados} ID(s) já existiam.`);
       } catch (erro) {
         console.error("Falha ao importar backup.", erro.code || erro.name);
         if (usuarioAtual?.id === usuario) {
@@ -3010,21 +3273,23 @@
     elementos.exportarCsv.addEventListener("click", () => {
       if (!dadosCarregados) return;
       const cabecalho = ["Data", "Tipo", "Descrição", "Categoria", "Pago por", "Observação", "Valor",
-        "ID", "ID da despesa", "Situação", "Entra no caixa desde a abertura"];
-      const linhas = [...lancamentos, ...estadoCaixa.movimentos].map(item => {
+        "ID", "ID da despesa", "Situação", "Entra no caixa desde a abertura", "ID do empréstimo", "Pessoa do empréstimo"];
+      const linhas = obterRegistrosHistorico().map(item => {
         const pendencia = contextoCaixa.despesas.get(item.despesa_id);
         const data = item.data || "";
         return [data, gf.TIPOS[item.tipo],
           item.descricao || (item.tipo === "aporte" ? "Aporte de caixa" : `Reembolso a ${item.beneficiario}`),
           item.categoria || pendencia?.item.categoria || "Caixa da empresa",
-          item.tipo === "reembolso" ? "Empresa" : item.pagoPor || (item.tipo === "despesa" ? "Não informado" : "—"),
+          ["reembolso","devolucao"].includes(item.tipo) ? "Empresa" : item.pagoPor || (item.tipo === "despesa" ? "Não informado" : "—"),
           item.observacao || "", Number(item.valor).toFixed(2).replace(".", ","),
           item.id, item.despesa_id || "", rotuloSituacao(item),
-          estadoCaixa.abertura ? (gf.afetaCaixa(item, estadoCaixa.abertura) ? "Sim" : "Não") : "Sem saldo inicial"];
+          estadoCaixa.abertura ? (gf.afetaCaixa(item, estadoCaixa.abertura) ? "Sim" : "Não") : "Sem saldo inicial",
+          item.emprestimo_id || (item.tipo === "emprestimo" ? item.id : ""),
+          item.pessoa || item.original?.pessoa || ""];
       });
       if (estadoCaixa.abertura) {
         linhas.push([estadoCaixa.abertura.data, "Saldo inicial", "Saldo no início do dia", "Caixa da empresa", "—", "",
-          Number(estadoCaixa.abertura.valor).toFixed(2).replace(".", ","), "", "", "", "Base do cálculo"]);
+          Number(estadoCaixa.abertura.valor).toFixed(2).replace(".", ","), "", "", "", "Base do cálculo", "", ""]);
       }
       linhas.sort((a, b) => a[0].localeCompare(b[0])).forEach(linha => { linha[0] = formatarData(linha[0]); });
       const escaparCsv = (valor, indice) => {
